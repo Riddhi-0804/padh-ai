@@ -1,148 +1,114 @@
-# PadhAI (पढ़AI)
-> Vernacular-first AI exam coach web application for Indian students (CBSE, State Boards, JEE, NEET, CUET, CA Foundation).
+# PadhAI
 
----
+A study app for Indian students that helps you get unstuck without handing you the answer.
 
-## 1. System Architecture
+You open a lecture, pause where you got confused, and ask. PadhAI answers using only what the teacher has covered up to that second. If the teacher explains it a few minutes later, you get a hint and the timestamp instead of the answer, plus a "Show me anyway" button if you really want it.
 
-```
-+-----------------------------------------------------------------------------------+
-|                                 CLIENT TIER (PWA)                                 |
-|                                                                                   |
-|   React 19 + TypeScript + Tailwind CSS                                            |
-|   "Well-kept Notebook" Design System (Cream #FAF7F0, Ink Blue #14213D, Marigold)  |
-|   - Language Switcher (English / हिंदी)                                           |
-|   - Low-Bandwidth 2G Mode (Text-first, deferred video streams)                    |
-|   - Offline Service Worker Cache (vite-plugin-pwa)                                |
-|   - Audio & Web Speech API Speech Recognition                                     |
-+------------------------------------------+----------------------------------------+
-                                           |
-                                HTTP / JSON REST (Port 3000)
-                                           |
-+------------------------------------------v----------------------------------------+
-|                    UNIFIED SERVER (EXPRESS + VITE IN server.ts)                   |
-|                                                                                   |
-|   Node.js 20/22+ Express Server (port 3000, 0.0.0.0)                              |
-|   ├── Vite dev middleware (development) / static dist serving (production)        |
-|   ├── /api/auth       (PBKDF2-SHA256 + HS256 JWT; Student/Teacher/Parent/Admin)   |
-|   ├── /api/notes      (Typed/Markdown chunking, indexing, vector search)          |
-|   ├── /api/doubts     (Understand-first pipeline: detect -> gather -> answer)     |
-|   ├── /api/lectures   (Timestamp-locked pause-doubt solver & leak-guard)          |
-|   ├── /api/practice   (Adaptive test generation, scoring, weak-topic tracker)     |
-|   ├── /api/flashcards (SuperMemo-2 spaced repetition scheduler & decks)           |
-|   └── /api/planner    (Study streaks & engagement endpoints)                      |
-+------------------------------------+---------------------+------------------------+
-                                     |                     |
-           +-------------------------+                     +------------------+
-           |                                                                  |
-+----------v------------------------------+       +---------------------------v-----+
-|      IN-MEMORY STORE & VECTOR INDEX     |       |        SERVER-SIDE AI GATEWAY   |
-|                                         |       |                                 |
-|   Pre-seeded In-Memory Collections:     |       |   MOCK_AI=true (or no key):     |
-|   - users, notes, noteChunks            |       |   - Deterministic 384d vectors  |
-|   - videos, transcriptChunks            |       |   - Bilingual grounded answers  |
-|   - doubts, topicStats, testAttempts    |       |                                 |
-|   - flashcards, streaks                 |       |   MOCK_AI=false + GEMINI_API_KEY|
-|                                         |       |   - @google/genai (Gemini 2.5)  |
-|   Vector Retrieval (Cosine Similarity)  |       |   - Automatic grounded fallback |
-+-----------------------------------------+       +---------------------------------+
-```
+It also makes practice tests from your own notes, checks your written answers, tracks the topics you keep getting wrong, and schedules flashcards. The interface works in English and Hindi.
 
----
 
-## 2. Quick Setup & Run Instructions
+## Why we built it
 
-### Prerequisites
-- **Node.js 20+** (tested on Node 22) and **npm**
+About 27% of Indian school students already pay for private coaching (NSS CMS: Education, 2025). The free alternative is a general chatbot, and that has its own problem. In a PNAS study of nearly a thousand high-school maths students, those who used a plain ChatGPT-style tutor did better in practice and then worse on a later exam without it. A tutor with guardrails avoided most of that drop (Bastani et al., 2025).
 
-### Development (Single Command — Port 3000)
-```bash
-# 1. Install dependencies
-npm install
+PadhAI is our attempt at the guardrailed version for lecture videos: help at the right moment, without spoiling what the teacher is about to explain.
 
-# 2. Start the unified Express API + Vite frontend server on port 3000
-npm run dev
-```
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+## The pause-point doubt solver
 
-Both the frontend and all `/api/*` endpoints run together on port **3000** (`0.0.0.0`), with a health check at [http://localhost:3000/api/health](http://localhost:3000/api/health).
+When a student pauses at time `t` and asks a doubt, one of three things happens:
+
+| Outcome | When | What the student sees |
+|---|---|---|
+| Answer now | The lecture has already covered it | A full explanation, citing the lecture timestamp |
+| Answered later | The teacher explains it after `t` | A hint and the timestamp, not the answer |
+| Not covered | The lecture never covers it | A full answer, tagged as an extra concept |
+
+How it works:
+
+- Only transcript chunks with `end_time <= t` are used to answer.
+- A separate lookahead check looks at later chunks and returns just a yes/no and a timestamp, never their text.
+- A leak guard checks the reply before it is shown.
+
+## What works today
+
+This is a hackathon prototype. Here is the honest state of each part.
+
+| Area | State |
+|---|---|
+| Sign up, login, roles (student, teacher, parent, admin) | Working |
+| Notes from typed or pasted text, search | Working |
+| Answers grounded in your notes, with citations | Working |
+| Pause-point doubt solver | Working on the seeded lectures |
+| Practice tests, answer evaluation, weak-topic tracking | Working |
+| Flashcards with spaced repetition (SM-2) | Working |
+| Voice input for doubts | Uses the browser's speech recognition, so it depends on the browser |
+| Installable app, low-data mode | Working |
+| PDF and image notes | Upload screen only. Text extraction is simulated |
+| Real video playback | Not yet. The player steps through a seeded transcript |
+| Study planner | Shows a sample plan |
+| Teacher, parent and admin dashboards | Show sample data |
+| Saving data | In server memory only. Everything resets when the server restarts |
+| Languages | English and Hindi |
+
+## Tech stack
+
+- Frontend: React 19, TypeScript, Tailwind CSS 4, Vite, vite-plugin-pwa
+- Backend: Node.js and Express in a single file (`server.ts`) that also serves the frontend
+- AI: Google Gemini (`gemini-2.5-flash`) through `@google/genai`, called only from the server, with a built-in mock mode that needs no key
+- Auth: PBKDF2-SHA256 password hashing and HS256 JWTs, using Node's `crypto`
+- Search over notes and transcripts: cosine similarity on embeddings kept in memory
+
+## Run it 
 https://padh-ai.ai.studio
-### Production Build & Start
-```bash
-npm run build
-NODE_ENV=production npm start
+## Try the three outcomes
+
+Open Lectures and choose Class 12 Physics, Ray Optics. Then use "I have a doubt" at these points:
+
+1. At 01:15 or 02:00, ask why `(n2 - n1)` appears in the single spherical surface formula. You get a full answer using only what has been taught so far.
+2. At 02:00, ask for the Lens Maker's formula. The teacher derives it at 04:45, so you get a hint and that timestamp. "Show me anyway" reveals it.
+3. At 02:00, ask how a compound microscope gives angular magnification. The lecture does not cover it, so you get an answer tagged as an extra concept.
+
+## API
+
+All routes except health and the lecture list need a bearer token from login.
+
+| Route | Purpose |
+|---|---|
+| `GET /api/health` | Server status and AI mode |
+| `POST /api/auth/register`, `POST /api/auth/login` | Create an account, sign in |
+| `GET /api/auth/me`, `POST /api/auth/onboarding` | Current user, save onboarding choices |
+| `GET /api/notes`, `GET /api/notes/:id`, `DELETE /api/notes/:id` | List, read, delete notes |
+| `POST /api/notes/upload-text`, `GET /api/notes/search` | Add a note, search notes |
+| `POST /api/doubts/ask`, `GET /api/doubts/history` | Ask from your notes, past doubts |
+| `GET /api/lectures`, `GET /api/lectures/:id`, `POST /api/lectures/add` | Lectures and transcripts |
+| `POST /api/lectures/pause-doubt` | The pause-point doubt solver |
+| `POST /api/practice/generate`, `POST /api/practice/evaluate`, `GET /api/practice/stats` | Tests, scoring, weak topics |
+| `GET /api/flashcards`, `POST /api/flashcards/create`, `POST /api/flashcards/review` | Flashcards and reviews |
+| `GET /api/planner/engagement` | Streaks and engagement |
+
+## Project layout
+
+```
+server.ts          API, seed data, AI gateway; serves Vite in dev and dist in production
+src/
+  components/      views, landing page, lecture player, notes, practice, flashcards, auth
+  context/         login state and low-bandwidth mode
+  i18n/            English and Hindi text
+  services/        one fetch helper per feature (api.ts attaches the login token)
+  types/
+public/            icons and PWA manifest
 ```
 
-### Type Check
-```bash
-npm run lint
-```
+## What's next
 
----
+- A real database instead of in-memory storage
+- Real PDF and handwritten-note text extraction
+- Lectures from video files or YouTube, with transcripts
+- Tamil, Bengali, Marathi and more
+- Teacher, parent and planner screens driven by real data
+- Tighter sign-up rules, and tests for the pause-point logic
 
-## 3. Environment Variables (`.env`)
 
-Environment variables are optional — the app runs out of the box in offline/mock AI mode. To customize or enable live Gemini responses, copy `.env.example` to `.env`:
 
-```bash
-cp .env.example .env
-```
-
-| Variable | Default | Purpose |
-| :--- | :--- | :--- |
-| `GEMINI_API_KEY` | *(empty)* | Google Gemini API key used server-side in `server.ts` when `MOCK_AI=false`. |
-| `MOCK_AI` | `true` *(when no key)* | When `true`, embeddings, doubt resolution, and evaluation run deterministically without external API calls. |
-| `JWT_SECRET` | `padhai_jwt_secret_key_2025` | Secret key used for HS256 JWT signing and verification. |
-
----
-
-## 4. Seed Logins & Roles
-
-The server seeds realistic Indian student, faculty, parent, and admin accounts on startup (or click **Try a demo account** inside the Sign In modal during development):
-
-| Role | Email | Password | Persona & Subject |
-| :--- | :--- | :--- | :--- |
-| **Student** | `arjun.sharma@student.padhai.in` | `Password@123` | Arjun Sharma (Class 12 CBSE, Physics & Maths) |
-| **Student** | `priya.iyer@student.padhai.in` | `Password@123` | Priya Iyer (NEET 2025 Aspirant, PCB) |
-| **Student** | `kabir.mehta@student.padhai.in` | `Password@123` | Kabir Mehta (Class 12 Commerce, Accountancy/Economics) |
-| **Teacher** | `rameshwar.sharma@padhai.edu` | `Password@123` | Dr. Rameshwar Sharma (Senior Physics Faculty) |
-| **Parent** | `sunita.sharma@gmail.com` | `Password@123` | Sunita Sharma (Arjun's mother, progress tracking) |
-| **Admin** | `admin@padhai.in` | `AdminPassword@123` | Admin Vikramaditya (System administrator) |
-
----
-
-## 5. 3-Minute Demo Script: The Three Doubt-Solver Outcomes
-
-This walkthrough demonstrates the timestamp-locked doubt solver in **Class 12 Physics: Ray Optics (Lecture 1)**.
-
-### Minute 1: Outcome (a) `answer_now` (Immediate Answer)
-1. Navigate to the **Lectures** tab in the sidebar.
-2. Scrub or jump to timestamp `01:15` (or `02:00`).
-3. Click **"I have a doubt"** and ask: *"Why does `(n2 - n1)` appear in the single spherical surface formula?"*
-4. **Expected Outcome**:
-   - Status badge: `Outcome (a) - Answered Now`.
-   - Uses only transcript chunks up to the current timestamp (`end_time <= t`).
-   - PadhAI explains optical density difference immediately with lecture timestamp citation.
-
-### Minute 2: Outcome (b) `answered_later` (Anti-Spoiler Lookahead Shield)
-1. Pause the lecture at `02:00`.
-2. Click **"I have a doubt"** and ask: *"What is the Lens Maker's formula combining two surfaces?"*
-3. **Expected Outcome**:
-   - Status badge: `Outcome (b) - Answered Later in Lecture`.
-   - Lookahead check detects that Dr. Rameshwar Sharma derives this at `04:45`.
-   - **Anti-Spoiler Guard**: Does **not** reveal `1/f = (n21 - 1)(1/R1 - 1/R2)` prematurely; gives a nudge and points to `04:45` (with an optional **"Show me anyway"** button).
-
-### Minute 3: Outcome (c) `not_covered` (Extra Syllabus Knowledge)
-1. Keep the scrubber at `02:00`.
-2. Click **"I have a doubt"** and ask: *"How does a compound microscope produce angular magnification?"*
-3. **Expected Outcome**:
-   - Status badge: `Outcome (c) - Not Covered in this Lecture`.
-   - PadhAI answers accurately using general syllabus knowledge, tagged clearly as an extra concept outside this video's scope.
-
----
-
-## 6. Progressive Web App (PWA) & Low-Bandwidth Mode
-
-- **PWA Installation**: Configured with `vite-plugin-pwa`. Click **"Install App"** in the top navbar to install PadhAI as a standalone desktop or mobile app.
-- **Offline Cache**: Notes, formula flashcards, and test attempts persist in `localStorage` and Service Worker precache.
-- **Low-Bandwidth (2G) Mode**: Toggle **"Low Data / 2G Mode"** in the header to defer heavy media and prioritize lightweight text notes, formulas, and margin annotations.
+- NSS 80th Round, Comprehensive Modular Survey: Education (MoSPI, 2025)
+- Bastani et al., "Generative AI without guardrails can harm learning", PNAS, 2025
