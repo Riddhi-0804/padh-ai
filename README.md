@@ -66,7 +66,7 @@ npm run dev
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 Both the frontend and all `/api/*` endpoints run together on port **3000** (`0.0.0.0`), with a health check at [http://localhost:3000/api/health](http://localhost:3000/api/health).
-
+https://padh-ai.ai.studio
 ### Production Build & Start
 ```bash
 npm run build
