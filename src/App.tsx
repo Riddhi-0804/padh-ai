@@ -161,11 +161,13 @@ const PadhAIContent: React.FC = () => {
 
         {/* Viewport Content */}
         <main
-          className={`flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto ${
-            currentRoute !== 'landing' ? 'pb-20 md:pb-8' : ''
+          className={`flex-1 overflow-y-auto ${
+            currentRoute !== 'landing' ? 'p-4 sm:p-6 lg:p-8 pb-20 md:pb-8' : ''
           }`}
         >
-          <div className="max-w-5xl mx-auto">{renderActiveRoute()}</div>
+          <div className={currentRoute === 'landing' ? 'w-full' : 'max-w-5xl mx-auto'}>
+            {renderActiveRoute()}
+          </div>
         </main>
       </div>
 

@@ -33,7 +33,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   return (
     <nav
       aria-label="Mobile Navigation"
-      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--paper-bg)] border-t border-[var(--paper-border)] px-2 py-1.5 flex items-center justify-around"
+      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--paper-bg)]/95 backdrop-blur-md border-t border-[var(--paper-border)] px-2 py-1.5 flex items-center justify-around"
     >
       {primaryItems.map((item) => {
         const isActive = currentRoute === item.route;
@@ -41,9 +41,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           <button
             key={item.route}
             onClick={() => onRouteChange(item.route)}
-            className={`flex flex-col items-center justify-center p-1.5 min-w-[50px] rounded-[2px] transition-colors cursor-pointer ${
+            className={`flex flex-col items-center justify-center px-2 py-1.5 min-w-[50px] rounded-lg transition-colors cursor-pointer ${
               isActive
-                ? 'text-[var(--marigold-accent)] font-semibold'
+                ? 'bg-[var(--marigold-light)] text-[var(--marigold-accent)] font-semibold'
                 : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
             }`}
           >

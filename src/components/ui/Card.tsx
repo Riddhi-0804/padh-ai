@@ -22,7 +22,7 @@ export const Card: React.FC<CardProps> = ({
 
   return (
     <div
-      className={`relative bg-[var(--paper-card)] rounded-sm text-[var(--ink-primary)] p-5 transition-shadow ${
+      className={`relative bg-[var(--paper-card)] rounded-xl text-[var(--ink-primary)] p-6 transition-shadow ${
         elevationMap[elevation]
       } ${withMarginRule ? 'notebook-margin-left pl-14' : ''} ${
         isRuled ? 'notebook-ruled' : ''
@@ -32,7 +32,7 @@ export const Card: React.FC<CardProps> = ({
       {withMarginRule && (
         <span
           aria-hidden="true"
-          className="absolute left-6 top-3 text-[10px] font-mono-time text-[var(--brick-red)] opacity-60 select-none"
+          className="absolute left-6 top-4 text-[10px] font-mono-time text-[var(--marigold-accent)] opacity-60 select-none"
         >
           ¶
         </span>

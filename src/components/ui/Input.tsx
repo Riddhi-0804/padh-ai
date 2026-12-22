@@ -23,10 +23,10 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
         <input
           ref={ref}
           id={inputId}
-          className={`w-full px-3 py-2 text-sm bg-[var(--paper-card)] text-[var(--ink-primary)] border rounded-sm transition-colors placeholder:text-[var(--ink-faint)] focus:outline-none focus:ring-1 focus:ring-[var(--marigold-accent)] ${
+          className={`w-full px-3.5 py-2.5 text-sm bg-[var(--paper-card)] text-[var(--ink-primary)] border rounded-lg transition-colors placeholder:text-[var(--ink-faint)] focus:outline-none focus:ring-2 focus:ring-[var(--marigold-accent)]/35 focus:border-[var(--marigold-accent)] ${
             error
               ? 'border-[var(--brick-red)] bg-[var(--brick-red-light)] focus:border-[var(--brick-red)]'
-              : 'border-[var(--paper-border)] hover:border-[var(--ink-muted)]'
+              : 'border-[var(--paper-border)] hover:border-[var(--marigold-border)]'
           } ${className}`}
           {...props}
         />

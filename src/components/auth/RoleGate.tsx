@@ -29,11 +29,11 @@ export const RoleGate: React.FC<RoleGateProps> = ({
         <div className="flex items-center gap-2">
           <Tag variant="brick">ACCESS RESTRICTED</Tag>
           <span className="text-[11px] font-mono-time text-[var(--ink-muted)]">
-            SEC. 403 // ROLE GATE
+            Sec. 403 · Role Gate
           </span>
         </div>
 
-        <div className="w-12 h-12 rounded-sm bg-[var(--brick-red-light)] border border-[var(--brick-red-border)] flex items-center justify-center text-[var(--brick-red)]">
+        <div className="w-12 h-12 rounded-xl bg-[var(--brick-red-light)] border border-[var(--brick-red-border)] flex items-center justify-center text-[var(--brick-red)]">
           <ShieldAlert className="w-6 h-6" />
         </div>
 

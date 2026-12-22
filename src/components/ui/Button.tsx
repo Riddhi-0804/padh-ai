@@ -17,22 +17,22 @@ export const Button: React.FC<ButtonProps> = ({
   ...props
 }) => {
   const baseClasses =
-    'inline-flex items-center justify-center font-medium transition-colors select-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-[var(--marigold-accent)] disabled:opacity-50 disabled:cursor-not-allowed text-sm';
+    'inline-flex items-center justify-center font-medium transition-all duration-200 select-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-[var(--marigold-accent)] disabled:opacity-50 disabled:cursor-not-allowed text-sm whitespace-nowrap';
 
   const sizeClasses = {
-    sm: 'px-3 py-1.5 text-xs rounded-sm gap-1.5',
-    md: 'px-4 py-2 text-sm rounded-sm gap-2',
-    lg: 'px-5 py-2.5 text-base rounded-sm gap-2.5',
+    sm: 'px-3.5 py-1.5 text-xs rounded-lg gap-1.5',
+    md: 'px-4 py-2 text-sm rounded-lg gap-2',
+    lg: 'px-5.5 py-2.5 text-base rounded-xl gap-2.5',
   };
 
   const variantClasses = {
-    ink: 'bg-[var(--ink-primary)] text-[var(--paper-bg)] hover:bg-[var(--ink-secondary)] border border-[var(--ink-primary)] active:translate-y-px',
+    ink: 'bg-[var(--ink-primary)] text-[var(--paper-bg)] hover:bg-[var(--marigold-accent)] hover:text-[#FFFBF5] hover:border-[var(--marigold-accent)] border border-[var(--ink-primary)] shadow-[var(--paper-shadow-sm)] active:translate-y-px',
     outline:
-      'bg-transparent text-[var(--ink-primary)] border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] active:translate-y-px',
+      'bg-[var(--paper-card)] text-[var(--ink-primary)] border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] hover:border-[var(--marigold-border)] active:translate-y-px',
     marigold:
-      'bg-[var(--marigold-accent)] text-white hover:bg-[var(--marigold-hover)] border border-[var(--marigold-accent)] font-semibold active:translate-y-px',
+      'bg-[var(--marigold-accent)] text-[#FFFBF5] hover:bg-[var(--marigold-hover)] border border-[var(--marigold-accent)] font-semibold shadow-[var(--paper-shadow-sm)] active:translate-y-px',
     brick:
-      'bg-[var(--brick-red)] text-white hover:opacity-90 border border-[var(--brick-red)] active:translate-y-px',
+      'bg-[var(--brick-red)] text-[#FFFBF5] hover:opacity-90 border border-[var(--brick-red)] active:translate-y-px',
   };
 
   return (

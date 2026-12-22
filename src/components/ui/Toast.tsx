@@ -44,7 +44,7 @@ export const Toast: React.FC<ToastProps> = ({ toast, onDismiss }) => {
       className="fixed bottom-6 right-6 z-50 max-w-sm w-full animate-in fade-in slide-in-from-bottom-3 duration-200"
     >
       <div
-        className={`p-4 rounded-sm border shadow-[var(--paper-shadow-lift)] flex items-start gap-3 ${current.bg} ${current.border}`}
+        className={`p-4 rounded-xl border shadow-[var(--paper-shadow-lift)] flex items-start gap-3 ${current.bg} ${current.border}`}
       >
         {current.icon}
         <div className="flex-1 text-left">

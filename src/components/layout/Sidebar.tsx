@@ -76,13 +76,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <aside
       aria-label="Notebook Sections"
-      className="hidden md:flex flex-col w-60 border-r border-[var(--paper-border)] bg-[var(--paper-bg)] p-4 shrink-0 min-h-[calc(100vh-3.5rem)] text-left select-none"
+      className="hidden md:flex flex-col w-60 border-r border-[var(--paper-border)]/80 bg-[var(--paper-bg)] p-4 shrink-0 min-h-[calc(100vh-4rem)] text-left select-none"
     >
       <div className="mb-4 px-2">
-        <span className="text-[10px] font-mono-time tracking-wider uppercase text-[var(--ink-muted)] block">
+        <span className="text-[10px] font-mono-time tracking-widest uppercase text-[var(--ink-muted)] block">
           Table of Contents
         </span>
-        <div className="w-full h-px bg-[var(--paper-rule)] mt-1.5" />
+        <div className="w-full h-px bg-[var(--paper-rule)] mt-2" />
       </div>
 
       <nav className="flex flex-col gap-1 flex-1">
@@ -92,19 +92,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               key={item.route}
               onClick={() => onRouteChange(item.route)}
-              className={`flex items-center justify-between px-3 py-2.5 rounded-sm text-sm transition-colors cursor-pointer group ${
+              className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-sm transition-all cursor-pointer group ${
                 isActive
-                  ? 'bg-[var(--paper-card)] text-[var(--ink-primary)] font-semibold border-l-3 border-[var(--marigold-accent)] shadow-[var(--paper-shadow-sm)]'
-                  : 'text-[var(--ink-secondary)] hover:bg-[var(--paper-elevated)] hover:text-[var(--ink-primary)]'
+                  ? 'bg-[var(--paper-card)] text-[var(--ink-primary)] font-semibold border border-[var(--marigold-border)] shadow-[var(--paper-shadow-sm)]'
+                  : 'text-[var(--ink-secondary)] border border-transparent hover:bg-[var(--paper-elevated)] hover:text-[var(--ink-primary)]'
               }`}
             >
               <div className="flex items-center gap-3">
-                <span className={isActive ? 'text-[var(--marigold-accent)]' : 'text-[var(--ink-muted)]'}>
+                <span className={isActive ? 'text-[var(--marigold-accent)]' : 'text-[var(--ink-muted)] group-hover:text-[var(--ink-secondary)]'}>
                   {item.icon}
                 </span>
                 <span>{item.label}</span>
               </div>
-              <span className="text-[10px] font-mono-time text-[var(--ink-muted)] group-hover:text-[var(--ink-secondary)]">
+              <span className={`text-[10px] font-mono-time ${isActive ? 'text-[var(--marigold-accent)]' : 'text-[var(--ink-muted)] group-hover:text-[var(--ink-secondary)]'}`}>
                 {item.indexNum}
               </span>
             </button>
@@ -112,8 +112,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         })}
 
         {/* Role-Protected Section Desks */}
-        <div className="mt-4 pt-3 border-t border-[var(--paper-rule)] px-2">
-          <span className="text-[10px] font-mono-time tracking-wider uppercase text-[var(--marigold-accent)] font-semibold block mb-2">
+        <div className="mt-5 pt-4 border-t border-[var(--paper-rule)] px-2">
+          <span className="text-[10px] font-mono-time tracking-widest uppercase text-[var(--marigold-accent)] font-semibold block mb-2">
             Role Desks
           </span>
 
@@ -121,10 +121,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               onClick={() => onRouteChange('teacher-desk')}
-              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs transition-colors cursor-pointer ${
+              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
                 currentRoute === 'teacher-desk'
                   ? 'bg-[var(--marigold-light)] text-[var(--marigold-accent)] font-semibold border border-[var(--marigold-border)]'
-                  : 'text-[var(--ink-secondary)] hover:bg-[var(--paper-elevated)]'
+                  : 'text-[var(--ink-secondary)] border border-transparent hover:bg-[var(--paper-elevated)]'
               }`}
             >
               <div className="flex items-center gap-2">
@@ -137,10 +137,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               onClick={() => onRouteChange('parent-desk')}
-              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs transition-colors cursor-pointer ${
+              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
                 currentRoute === 'parent-desk'
                   ? 'bg-[var(--paper-elevated)] text-[var(--ink-primary)] font-semibold border border-[var(--paper-border)]'
-                  : 'text-[var(--ink-secondary)] hover:bg-[var(--paper-elevated)]'
+                  : 'text-[var(--ink-secondary)] border border-transparent hover:bg-[var(--paper-elevated)]'
               }`}
             >
               <div className="flex items-center gap-2">
@@ -153,10 +153,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               onClick={() => onRouteChange('admin-desk')}
-              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs transition-colors cursor-pointer ${
+              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
                 currentRoute === 'admin-desk'
                   ? 'bg-[var(--brick-red-light)] text-[var(--brick-red)] font-semibold border border-[var(--brick-red-border)]'
-                  : 'text-[var(--ink-secondary)] hover:bg-[var(--paper-elevated)]'
+                  : 'text-[var(--ink-secondary)] border border-transparent hover:bg-[var(--paper-elevated)]'
               }`}
             >
               <div className="flex items-center gap-2">
@@ -170,7 +170,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </nav>
 
       {/* User profile footer */}
-      <div className="mt-auto p-3 rounded-sm border border-[var(--paper-border)] bg-[var(--paper-card)] text-left">
+      <div className="mt-auto p-3.5 rounded-xl border border-[var(--paper-border)] bg-[var(--paper-card)] text-left shadow-[var(--paper-shadow-sm)]">
         <span className="text-[10px] font-mono-time uppercase text-[var(--marigold-accent)] font-semibold block">
           Current Role
         </span>
@@ -178,7 +178,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {user?.name || 'Guest Student'}
         </p>
         <span className="text-[10px] text-[var(--ink-muted)] block capitalize">
-          {user?.role} • {user?.exam}
+          {user?.role} · {user?.exam}
         </span>
       </div>
     </aside>

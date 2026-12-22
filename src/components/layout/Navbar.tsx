@@ -28,44 +28,44 @@ export const Navbar: React.FC<NavbarProps> = ({
   const { isLowBandwidth, toggleLowBandwidth } = useBandwidth();
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-[var(--paper-border)] bg-[var(--paper-bg)]/90 backdrop-blur-xs">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
+    <header className="sticky top-0 z-40 w-full border-b border-[var(--paper-border)]/75 bg-[var(--paper-bg)]/92 backdrop-blur-md">
+      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
         {/* Brand / Logo */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 shrink-0">
           <button
             onClick={() => onRouteChange('landing')}
-            className="flex items-center gap-2.5 text-left group cursor-pointer"
+            className="flex items-center gap-2.5 text-left group cursor-pointer whitespace-nowrap shrink-0"
           >
-            <div className="w-8 h-8 rounded-xs bg-[var(--ink-primary)] text-[var(--paper-bg)] flex items-center justify-center font-serif-title font-bold text-lg border border-[var(--ink-primary)] shadow-[var(--paper-shadow-sm)]">
+            <div className="w-9 h-9 rounded-lg bg-[var(--ink-primary)] text-[var(--paper-bg)] flex items-center justify-center font-serif-title font-medium text-[1.15rem] shadow-[var(--paper-shadow-sm)] transition-colors group-hover:bg-[var(--marigold-accent)]">
               {language === 'hi' ? 'प' : 'P'}
             </div>
             <div>
-              <span className="font-serif-title text-lg font-bold tracking-tight text-[var(--ink-primary)] block leading-none">
+              <span className="font-serif-title text-[1.28rem] font-semibold tracking-tight text-[var(--ink-primary)] block leading-none">
                 {t.app.name}
               </span>
-              <span className="text-[10px] font-mono-time text-[var(--ink-muted)] block mt-0.5">
-                CBSE // JEE // NEET
+              <span className="text-[10px] font-mono-time text-[var(--ink-muted)] block mt-0.5 tracking-widest">
+                CBSE · JEE · NEET
               </span>
             </div>
           </button>
         </div>
 
         {/* Right side controls */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           {/* User profile & Role switcher */}
           {isAuthenticated && user ? (
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-sm border border-[var(--paper-border)] bg-[var(--paper-card)] text-left hover:border-[var(--marigold-accent)] transition-colors cursor-pointer"
+                className="hidden sm:flex items-center gap-2 px-3.5 py-2 rounded-full border border-[var(--paper-border)] bg-[var(--paper-card)] text-left hover:border-[var(--marigold-accent)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 title="Click to switch persona or role"
               >
-                <div className="w-5 h-5 rounded-xs bg-[var(--paper-elevated)] flex items-center justify-center text-[var(--ink-secondary)] text-[10px] font-mono-time font-bold">
+                <div className="w-6 h-6 rounded-full bg-[var(--marigold-light)] flex items-center justify-center text-[var(--marigold-accent)] text-[11px] font-mono-time font-bold">
                   {user.name.charAt(0)}
                 </div>
                 <div className="leading-tight">
-                  <span className="text-xs font-semibold text-[var(--ink-primary)] block truncate max-w-[110px]">
+                  <span className="text-[13px] font-semibold text-[var(--ink-primary)] block truncate max-w-[120px]">
                     {user.name}
                   </span>
                 </div>
@@ -88,20 +88,20 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={logout}
-                className="p-1.5 rounded-sm border border-[var(--paper-border)] bg-[var(--paper-card)] text-[var(--ink-muted)] hover:text-[var(--brick-red)] cursor-pointer"
+                className="p-2 rounded-full border border-[var(--paper-border)] bg-[var(--paper-card)] text-[var(--ink-muted)] hover:text-[var(--brick-red)] hover:border-[var(--brick-red-border)] transition-colors cursor-pointer shrink-0"
                 title={t.auth.signOut}
                 aria-label={t.auth.signOut}
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="w-4 h-4" />
               </button>
             </div>
           ) : (
             <button
               type="button"
               onClick={onOpenAuth}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-sm border border-[var(--paper-border)] bg-[var(--paper-card)] text-[var(--ink-primary)] hover:border-[var(--marigold-accent)] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-semibold rounded-full border border-[var(--paper-border)] bg-[var(--paper-card)] text-[var(--ink-primary)] hover:border-[var(--marigold-accent)] hover:bg-[var(--paper-elevated)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <UserCircle className="w-3.5 h-3.5 text-[var(--marigold-accent)]" />
+              <UserCircle className="w-4 h-4 text-[var(--marigold-accent)]" />
               <span>{t.auth.signIn}</span>
             </button>
           )}
@@ -113,10 +113,10 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             type="button"
             onClick={toggleLowBandwidth}
-            className={`p-1.5 rounded-sm border transition-colors cursor-pointer flex items-center gap-1 text-xs font-mono-time ${
+            className={`px-3 py-2 rounded-full border transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-mono-time whitespace-nowrap shrink-0 ${
               isLowBandwidth
                 ? 'border-[var(--marigold-accent)] bg-[var(--marigold-light)] text-[var(--marigold-accent)] font-bold'
-                : 'border-[var(--paper-border)] bg-[var(--paper-card)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                : 'border-[var(--paper-border)] bg-[var(--paper-card)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--marigold-border)]'
             }`}
             title={
               isLowBandwidth
@@ -125,7 +125,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             }
           >
             <Zap className={`w-3.5 h-3.5 ${isLowBandwidth ? 'fill-current' : ''}`} />
-            <span className="hidden lg:inline text-[10px]">
+            <span className="hidden lg:inline text-[11px]">
               {isLowBandwidth ? '2G Mode' : 'Low Data'}
             </span>
           </button>
@@ -137,7 +137,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             type="button"
             onClick={onThemeToggle}
-            className="p-1.5 rounded-sm border border-[var(--paper-border)] bg-[var(--paper-card)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+            className="p-2 rounded-full border border-[var(--paper-border)] bg-[var(--paper-card)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--marigold-border)] transition-colors cursor-pointer shrink-0"
             aria-label={theme === 'dark' ? t.app.lightMode : t.app.darkMode}
             title={theme === 'dark' ? t.app.lightMode : t.app.darkMode}
           >
@@ -152,17 +152,17 @@ export const Navbar: React.FC<NavbarProps> = ({
           {currentRoute === 'landing' ? (
             <button
               onClick={() => onRouteChange('dashboard')}
-              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-sm bg-[var(--marigold-accent)] text-white hover:bg-[var(--marigold-hover)] cursor-pointer transition-colors"
+              className="hidden md:inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium rounded-full bg-[var(--ink-primary)] text-[var(--paper-bg)] hover:bg-[var(--marigold-accent)] hover:text-[#FFFBF5] cursor-pointer transition-colors whitespace-nowrap shrink-0 shadow-[var(--paper-shadow-sm)]"
             >
-              <Bookmark className="w-3.5 h-3.5" />
+              <Bookmark className="w-4 h-4" />
               <span>{t.app.openApp}</span>
             </button>
           ) : (
             <button
               onClick={() => onRouteChange('landing')}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-sm border border-[var(--paper-border)] bg-[var(--paper-card)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium rounded-full border border-[var(--paper-border)] bg-[var(--paper-card)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--marigold-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <ArrowLeft className="w-3 h-3" />
+              <ArrowLeft className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{t.app.backToHome}</span>
             </button>
           )}

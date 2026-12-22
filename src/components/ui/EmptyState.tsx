@@ -36,12 +36,12 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         <div className="flex items-center gap-2">
           {categoryTag && <Tag variant="marigold">{categoryTag}</Tag>}
           <span className="text-[11px] font-mono-time text-[var(--ink-muted)]">
-            SEC. 01 // BLANK SHEET
+            Sec. 01 · Blank Sheet
           </span>
         </div>
 
         {icon && (
-          <div className="w-12 h-12 rounded-sm bg-[var(--paper-elevated)] border border-[var(--paper-border)] flex items-center justify-center text-[var(--ink-secondary)] mb-1">
+          <div className="w-12 h-12 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] flex items-center justify-center text-[var(--marigold-accent)] mb-1">
             {icon}
           </div>
         )}

@@ -17,7 +17,7 @@ export const PWAInstallButton: React.FC = () => {
       <button
         onClick={install}
         type="button"
-        className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono-time font-semibold rounded-[2px] bg-[var(--marigold-light)] border border-[var(--marigold-border)] text-[var(--marigold-accent)] hover:opacity-90 transition cursor-pointer"
+        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono-time font-semibold rounded-full bg-[var(--marigold-light)] border border-[var(--marigold-border)] text-[var(--marigold-accent)] hover:opacity-90 transition cursor-pointer whitespace-nowrap shrink-0"
         title="Install PadhAI app on home screen"
       >
         <Download className="w-3.5 h-3.5" />
@@ -33,16 +33,16 @@ export const PWAInstallButton: React.FC = () => {
         <button
           onClick={() => setShowIOSGuide(true)}
           type="button"
-          className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono-time rounded-[2px] border border-[var(--paper-border)] bg-[var(--paper-card)] text-[var(--ink-primary)] hover:border-[var(--ink-muted)] transition cursor-pointer"
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono-time rounded-full border border-[var(--paper-border)] bg-[var(--paper-card)] text-[var(--ink-primary)] hover:border-[var(--marigold-border)] transition cursor-pointer whitespace-nowrap shrink-0"
         >
           <Smartphone className="w-3.5 h-3.5 text-[var(--marigold-accent)]" />
           <span>Add to iOS</span>
         </button>
 
         {showIOSGuide && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <div className="w-full max-w-sm rounded-sm bg-[var(--paper-bg)] border border-[var(--paper-border)] p-5 shadow-[var(--paper-shadow-lift)] text-left space-y-3">
-              <div className="flex items-center justify-between border-b border-[var(--paper-border)] pb-2">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
+            <div className="w-full max-w-sm rounded-2xl bg-[var(--paper-card)] border border-[var(--paper-border)] p-6 shadow-[var(--paper-shadow-lift)] text-left space-y-3">
+              <div className="flex items-center justify-between border-b border-[var(--paper-rule)] pb-3">
                 <h4 className="font-serif-title text-base font-bold text-[var(--ink-primary)]">
                   Install PadhAI on iPhone / iPad
                 </h4>
@@ -60,7 +60,7 @@ export const PWAInstallButton: React.FC = () => {
               </p>
               <button
                 onClick={() => setShowIOSGuide(false)}
-                className="w-full py-2 rounded-xs bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-mono-time font-semibold cursor-pointer"
+                className="w-full py-2.5 rounded-lg bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-mono-time font-semibold cursor-pointer hover:bg-[var(--marigold-accent)] hover:text-[#FFFBF5] transition-colors"
               >
                 Done
               </button>
@@ -78,7 +78,7 @@ export const PWAInstallButton: React.FC = () => {
         alert('To install PadhAI: On Chrome/Edge, click the install icon in the address bar; on Android tap "Add to Home Screen" in browser menu.');
       }}
       type="button"
-      className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono-time rounded-[2px] border border-[var(--paper-border)] bg-[var(--paper-card)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition cursor-pointer"
+      className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono-time rounded-full border border-[var(--paper-border)] bg-[var(--paper-card)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:border-[var(--marigold-border)] transition cursor-pointer whitespace-nowrap shrink-0"
       title="Install PWA"
     >
       <Download className="w-3 h-3 text-[var(--marigold-accent)]" />

@@ -99,9 +99,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#18100A]/50 backdrop-blur-xs animate-in fade-in"
     >
-      <div className="relative w-full max-w-xl bg-[var(--paper-card)] border border-[var(--paper-border)] shadow-[var(--paper-shadow-lift)] rounded-sm p-6 text-left max-h-[90vh] overflow-y-auto">
+      <div className="relative w-full max-w-xl bg-[var(--paper-card)] border border-[var(--paper-border)] shadow-[var(--paper-shadow-lift)] rounded-2xl p-6 sm:p-8 text-left max-h-[90vh] overflow-y-auto">
         {/* Close Button */}
         <button
           onClick={onClose}

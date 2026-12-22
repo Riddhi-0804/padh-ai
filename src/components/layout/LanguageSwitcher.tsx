@@ -8,12 +8,12 @@ export const LanguageSwitcher: React.FC<{ compact?: boolean }> = ({ compact = fa
     <div
       role="group"
       aria-label="Language selection"
-      className="inline-flex items-center rounded-sm border border-[var(--paper-border)] bg-[var(--paper-card)] p-0.5 text-xs font-mono-time"
+      className="inline-flex items-center rounded-full border border-[var(--paper-border)] bg-[var(--paper-card)] p-0.5 text-xs font-mono-time shrink-0"
     >
       <button
         type="button"
         onClick={() => setLanguage('en')}
-        className={`px-2 py-1 rounded-[2px] transition-colors cursor-pointer ${
+        className={`px-2.5 py-1 rounded-full transition-colors cursor-pointer whitespace-nowrap ${
           language === 'en'
             ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)] font-semibold'
             : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -25,9 +25,9 @@ export const LanguageSwitcher: React.FC<{ compact?: boolean }> = ({ compact = fa
       <button
         type="button"
         onClick={() => setLanguage('hi')}
-        className={`px-2 py-1 rounded-[2px] transition-colors cursor-pointer ${
+        className={`px-2.5 py-1 rounded-full transition-colors cursor-pointer whitespace-nowrap ${
           language === 'hi'
-            ? 'bg-[var(--marigold-accent)] text-white font-semibold'
+            ? 'bg-[var(--marigold-accent)] text-[#FFFBF5] font-semibold'
             : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
         }`}
         title="हिंदी में बदलें"

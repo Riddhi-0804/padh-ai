@@ -26,7 +26,7 @@ export const Tag: React.FC<TagProps> = ({
 
   return (
     <span
-      className={`inline-flex items-center uppercase font-mono-time rounded-[2px] select-none ${sizeMap[size]} ${variantMap[variant]} ${className}`}
+      className={`inline-flex items-center uppercase font-mono-time rounded-md select-none ${sizeMap[size]} ${variantMap[variant]} ${className}`}
       {...props}
     >
       {children}
