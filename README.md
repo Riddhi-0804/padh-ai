@@ -59,7 +59,7 @@ This is a hackathon prototype. Here is the honest state of each part.
 - Search over notes and transcripts: cosine similarity on embeddings kept in memory
 
 ## Run it 
-https://padh-ai.ai.studio
+https://padhai-1.ai.studio
 ## Try the three outcomes
 
 Open Lectures and choose Class 12 Physics, Ray Optics. Then use "I have a doubt" at these points:
