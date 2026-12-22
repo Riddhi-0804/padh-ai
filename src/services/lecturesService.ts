@@ -1,5 +1,13 @@
-import { VideoLecture, TranscriptChunk, PauseDoubtResult, LectureFlashcard } from '../types/lectures';
-import { apiFetch } from './api';
+import {
+  VideoLecture,
+  TranscriptChunk,
+  PauseDoubtResult,
+  LectureFlashcard,
+  UploadedLecture,
+  UploadedLectureDetail,
+  AskLectureResponse,
+} from '../types/lectures';
+import { apiFetch, getStoredToken } from './api';
 
 const SEED_VIDEO: VideoLecture = {
   id: 'vid_physics_rayoptics_01',
@@ -54,6 +62,36 @@ const SEED_TRANSCRIPT: TranscriptChunk[] = [
   },
 ];
 
+export function formatLectureTime(seconds: number): string {
+  const s = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function formatFileSize(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 MB';
+  const mb = bytes / (1024 * 1024);
+  if (mb < 1) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${mb.toFixed(1)} MB`;
+}
+
+async function parseErrorDetail(res: Response, fallback: string): Promise<string> {
+  try {
+    const data = await res.json();
+    if (data && typeof data.detail === 'string' && data.detail.trim()) {
+      return data.detail.trim();
+    }
+  } catch {
+    // ignore JSON parse error
+  }
+  return fallback;
+}
+
 class LecturesService {
   private flashcards: LectureFlashcard[] = [];
 
@@ -68,6 +106,163 @@ class LecturesService {
     }
   }
 
+  // -------------------------------------------------------------------------
+  // Personal Uploaded Video Library API (Real Backend Only — Zero Fake Data)
+  // -------------------------------------------------------------------------
+  async listPersonalLectures(): Promise<UploadedLecture[]> {
+    const res = await apiFetch('/api/lectures/personal');
+    if (!res.ok) {
+      throw new Error(await parseErrorDetail(res, 'Could not load your lecture library.'));
+    }
+    const data = await res.json();
+    return Array.isArray(data.lectures) ? data.lectures : [];
+  }
+
+  async createLectureDraft(payload: {
+    title: string;
+    subject?: string;
+    chapter?: string;
+  }): Promise<UploadedLecture> {
+    const res = await apiFetch('/api/lectures/personal', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      throw new Error(await parseErrorDetail(res, 'Could not create lecture record.'));
+    }
+    const data = await res.json();
+    return data.lecture;
+  }
+
+  uploadLectureFile(
+    lectureId: string,
+    file: File,
+    onProgress: (percent: number, loaded: number, total: number) => void
+  ): Promise<UploadedLecture> {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', `/api/lectures/${encodeURIComponent(lectureId)}/upload`);
+      const token = getStoredToken();
+      if (token) {
+        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      }
+      xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
+      xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0) {
+          onProgress(Math.min(100, Math.round((ev.loaded / ev.total) * 100)), ev.loaded, ev.total);
+        }
+      };
+
+      xhr.onload = () => {
+        let parsed: { lecture?: UploadedLecture; detail?: string } = {};
+        try {
+          parsed = JSON.parse(xhr.responseText || '{}');
+        } catch {
+          // ignore
+        }
+        if (xhr.status >= 200 && xhr.status < 300 && parsed.lecture) {
+          onProgress(100, file.size, file.size);
+          resolve(parsed.lecture);
+        } else {
+          reject(new Error(parsed.detail || `Video upload failed (${xhr.status}).`));
+        }
+      };
+
+      xhr.onerror = () => {
+        reject(new Error('Network error while uploading the video. Please check your connection and try again.'));
+      };
+
+      xhr.onabort = () => {
+        reject(new Error('Upload was cancelled.'));
+      };
+
+      xhr.send(file);
+    });
+  }
+
+  async getLectureDetail(lectureId: string): Promise<UploadedLectureDetail> {
+    const res = await apiFetch(`/api/lectures/${encodeURIComponent(lectureId)}`);
+    if (!res.ok) {
+      throw new Error(await parseErrorDetail(res, 'Could not load this lecture.'));
+    }
+    return await res.json();
+  }
+
+  async renameLecture(
+    lectureId: string,
+    updates: { title?: string; subject?: string; chapter?: string }
+  ): Promise<UploadedLecture> {
+    const res = await apiFetch(`/api/lectures/${encodeURIComponent(lectureId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    });
+    if (!res.ok) {
+      throw new Error(await parseErrorDetail(res, 'Could not update lecture details.'));
+    }
+    const data = await res.json();
+    return data.lecture;
+  }
+
+  async deleteLecture(lectureId: string): Promise<void> {
+    const res = await apiFetch(`/api/lectures/${encodeURIComponent(lectureId)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      throw new Error(await parseErrorDetail(res, 'Could not delete lecture.'));
+    }
+  }
+
+  async retryLectureAnalysis(lectureId: string): Promise<UploadedLecture> {
+    const res = await apiFetch(`/api/lectures/${encodeURIComponent(lectureId)}/retry`, {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      throw new Error(await parseErrorDetail(res, 'Could not restart analysis.'));
+    }
+    const data = await res.json();
+    return data.lecture;
+  }
+
+  async savePlaybackProgress(lectureId: string, positionSeconds: number): Promise<void> {
+    const res = await apiFetch(`/api/lectures/${encodeURIComponent(lectureId)}/progress`, {
+      method: 'PUT',
+      body: JSON.stringify({ position_seconds: positionSeconds }),
+    });
+    if (!res.ok) {
+      // Non-fatal background save; don't interrupt playback
+      return;
+    }
+  }
+
+  async askLectureDoubt(payload: {
+    lectureId: string;
+    question: string;
+    currentTimestamp: number | null;
+    language?: 'en' | 'hi';
+    allowExternal?: boolean;
+    revealSpoilers?: boolean;
+  }): Promise<AskLectureResponse> {
+    const res = await apiFetch(`/api/lectures/${encodeURIComponent(payload.lectureId)}/ask`, {
+      method: 'POST',
+      body: JSON.stringify({
+        question: payload.question,
+        current_timestamp: payload.currentTimestamp,
+        language: payload.language || 'en',
+        allow_external: Boolean(payload.allowExternal),
+        reveal_spoilers: Boolean(payload.revealSpoilers),
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(await parseErrorDetail(res, 'Could not get an answer right now. Please try again.'));
+    }
+    return await res.json();
+  }
+
+  // -------------------------------------------------------------------------
+  // Sample Classroom Lecture (preserved for existing interactive demo)
+  // -------------------------------------------------------------------------
   async getVideo(id: string = 'vid_physics_rayoptics_01'): Promise<{ video: VideoLecture; transcript: TranscriptChunk[] }> {
     try {
       const res = await apiFetch(`/api/lectures/${id}`);
@@ -79,7 +274,7 @@ class LecturesService {
         };
       }
     } catch {
-      // Fallback
+      // Fallback for offline sample classroom demo only
     }
     return { video: SEED_VIDEO, transcript: SEED_TRANSCRIPT };
   }
@@ -90,92 +285,19 @@ class LecturesService {
     doubt: string;
     language?: string;
   }): Promise<PauseDoubtResult> {
-    try {
-      const res = await apiFetch('/api/lectures/pause-doubt', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video_id: payload.videoId,
-          timestamp_seconds: payload.timestampSeconds,
-          doubt: payload.doubt,
-          language: payload.language || 'en',
-        }),
-      });
-
-      if (res.ok) {
-        return await res.json();
-      }
-    } catch {
-      // Fallback
+    const res = await apiFetch('/api/lectures/pause-doubt', {
+      method: 'POST',
+      body: JSON.stringify({
+        video_id: payload.videoId,
+        timestamp_seconds: payload.timestampSeconds,
+        doubt: payload.doubt,
+        language: payload.language || 'en',
+      }),
+    });
+    if (res.ok) {
+      return await res.json();
     }
-
-    // Client-side execution of Step 5 logic
-    return this.clientSolvePauseDoubt(payload);
-  }
-
-  private clientSolvePauseDoubt(payload: {
-    videoId: string;
-    timestampSeconds: number;
-    doubt: string;
-    language?: string;
-  }): PauseDoubtResult {
-    const t = payload.timestampSeconds;
-    const dLower = payload.doubt.toLowerCase();
-    const isHindi = payload.language === 'hi';
-    const formattedTs = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-
-    // Filter chunks strictly where end_time <= t
-    const taughtChunks = SEED_TRANSCRIPT.filter((c) => c.end_time <= t);
-    const summary = taughtChunks.length > 0
-      ? (isHindi
-          ? `अब तक सर ने पढ़ाया: ${taughtChunks.map((c) => c.section_title).join(', ')}।`
-          : `Topics taught so far: ${taughtChunks.map((c) => c.section_title).join(', ')}.`)
-      : (isHindi ? 'लेक्चर अभी शुरू हुआ है; प्रारंभिक परिभाषाएं चल रही हैं।' : 'Lecture has just commenced.');
-
-    // Outcome B: Answered later (e.g. asking about Lens Maker at 2:00 / 120s)
-    if (dLower.includes('lens maker') || dLower.includes('two surfaces') || dLower.includes('1/f') || dLower.includes('लेंस मेकर')) {
-      if (t < 240) {
-        return {
-          doubt_id: `dbt_${Date.now()}`,
-          outcome: 'answered_later',
-          answered_later: true,
-          timestamp: '04:45',
-          hint: isHindi
-            ? 'सर ठीक 04:45 पर इस फ़ॉर्मूले की पूरी व्युत्पत्ति (Derivation) और दोनों पृष्ठों का संयोजन समझाने वाले हैं। अभी के लिए केवल एकल गोलीय पृष्ठ का सूत्र n₂/v - n₁/u = (n₂ - n₁)/R ध्यान में रखें!'
-            : 'Sir explains this complete derivation and combines both curved surfaces at 04:45 in this lecture. For now, focus on mastering the single spherical surface relation n2/v - n1/u = (n2 - n1)/R and resume watching!',
-          taught_summary: summary,
-          timestamp_formatted: formattedTs,
-        };
-      }
-    }
-
-    // Outcome C: Not covered in this lecture
-    if (dLower.includes('microscope') || dLower.includes('telescope') || dLower.includes('सूक्ष्मदर्शी') || dLower.includes('दूरदर्शी')) {
-      return {
-        doubt_id: `dbt_${Date.now()}`,
-        outcome: 'not_covered',
-        tag: 'extra_concept',
-        answer: isHindi
-          ? '**यह विषय इस लेक्चर में शामिल नहीं है (अतिरिक्त पाठ्यक्रम अवधारणा):**\nइस लेक्चर में केवल गोलीय पृष्ठों पर अपवर्तन पढ़ाया जा रहा है। संयुक्त सूक्ष्मदर्शी (Compound Microscope) एक प्रकाशीय यंत्र है जो दो अलग लेंसों से कोणीय आवर्धन उत्पन्न करता है।'
-          : "**This topic is not covered in this lecture (Tagged as Extra Syllabus Concept):**\nThis lecture is strictly dedicated to refraction at spherical surfaces. The compound microscope is covered in Chapter 9, Part 2, using objective and eyepiece lenses.",
-        source: 'General knowledge - not covered in this video lecture',
-        taught_summary: summary,
-        timestamp_formatted: formattedTs,
-      };
-    }
-
-    // Outcome A: Answer now (Concept taught prior to timestamp t)
-    return {
-      doubt_id: `dbt_${Date.now()}`,
-      outcome: 'answer_now',
-      answer: isHindi
-        ? `**${formattedTs} तक पढ़ाए गए भाग के अनुसार उत्तर:**\n\nसर ने बोर्ड पर \`n₂/v - n₁/u = (n₂ - n₁)/R\` लिखा है।\nदाएँ पक्ष पर \`(n₂ - n₁)\` दोनों माध्यमों के प्रकाशीय घनत्वों का अंतर (Difference in Optical Densities) दर्शाता है:\n- किरण विरल से सघन में जाने पर अभिलंब की ओर झुकती है।\n- अभी तक सर ने केवल एकल गोलीय पृष्ठ (Single Spherical Surface) समझाया है।`
-        : `**Answer based strictly on what Sir taught up to ${formattedTs}:**\n\nOn the blackboard, Sir wrote \`n2/v - n1/u = (n2 - n1)/R\`.\nThe numerator \`(n2 - n1)\` represents the difference in optical densities between the two media:\n- Bending power is directly proportional to \`(n2 - n1)\` and inversely proportional to radius \`R\`.\n- Sir has solely addressed a single spherical boundary up to this second.`,
-      confidence: 'High',
-      source: `Lecture Video • Up to ${formattedTs}`,
-      taught_summary: summary,
-      timestamp_formatted: formattedTs,
-    };
+    throw new Error(await parseErrorDetail(res, 'Could not process pause-point doubt.'));
   }
 
   saveFlashcard(flashcard: { front: string; back: string; subject: string; sourceTimestamp: string }): LectureFlashcard {

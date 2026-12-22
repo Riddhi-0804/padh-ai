@@ -1,10 +1,31 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
+import {
+  MAX_VIDEO_BYTES,
+  initLecturesStorage,
+  validateVideoUploadMeta,
+  safeResolveUploadPath,
+  verifyMediaToken,
+  listUserLectures,
+  getLectureById,
+  getLectureForUser,
+  getLectureChunks,
+  getLectureChat,
+  createLectureDraft,
+  updateLectureFileAndQueue,
+  renameLectureForUser,
+  saveLectureProgress,
+  deleteLectureForUser,
+  serializeLecture,
+  triggerLectureProcessing,
+  answerLectureDoubt,
+} from './server/lecturesPipeline.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1023,6 +1044,7 @@ function solvePauseDoubt(
 // Express App & API Routes
 // ---------------------------------------------------------------------------
 async function createApp() {
+  initLecturesStorage();
   const app = express();
   app.use(express.json({ limit: '15mb' }));
 
@@ -1306,24 +1328,364 @@ async function createApp() {
     res.json({ history });
   });
 
-  // Lectures & Pause-Point Doubt Solver
-  app.get('/api/lectures', (_req, res) => {
+  // Lectures & Personal Uploaded Video Library
+  app.get('/api/lectures', (req, res) => {
     const videos = Array.from(videosMap.values()).sort((a, b) =>
       b.created_at.localeCompare(a.created_at)
     );
-    res.json({ videos });
+    // Also include authenticated user's personal uploaded lectures when Bearer token is present
+    let personalLectures: ReturnType<typeof serializeLecture>[] = [];
+    const authHeader = req.headers.authorization || '';
+    if (authHeader.startsWith('Bearer ')) {
+      try {
+        const decoded = decodeJwtToken(authHeader.slice(7));
+        if (decoded?.sub) {
+          personalLectures = listUserLectures(decoded.sub).map((l) => serializeLecture(l, JWT_SECRET));
+        }
+      } catch {
+        // ignore invalid optional token on sample list
+      }
+    }
+    res.json({ videos, lectures: personalLectures });
+  });
+
+  app.get('/api/lectures/personal', requireAuth, (req: AuthenticatedRequest, res) => {
+    const lectures = listUserLectures(req.user!.sub).map((l) => serializeLecture(l, JWT_SECRET));
+    res.json({ lectures });
+  });
+
+  app.post('/api/lectures/personal', requireAuth, (req: AuthenticatedRequest, res) => {
+    const title = String(req.body?.title ?? '').trim();
+    const subject = String(req.body?.subject ?? '').trim() || 'General';
+    const chapter = String(req.body?.chapter ?? '').trim();
+
+    if (!title) {
+      res.status(400).json({ detail: 'Lecture title is required.' });
+      return;
+    }
+
+    const lecture = createLectureDraft({
+      userId: req.user!.sub,
+      title,
+      subject,
+      chapter,
+    });
+    res.status(201).json({ lecture: serializeLecture(lecture, JWT_SECRET) });
+  });
+
+  app.put('/api/lectures/:lecture_id/upload', requireAuth, (req: AuthenticatedRequest, res) => {
+    const lectureId = req.params.lecture_id;
+    const lecture = getLectureForUser(lectureId, req.user!.sub);
+    if (!lecture) {
+      res.status(404).json({ detail: 'Lecture not found.' });
+      return;
+    }
+
+    const rawNameHeader = String(req.headers['x-file-name'] || 'lecture.mp4');
+    let originalFilename = 'lecture.mp4';
+    try {
+      originalFilename = decodeURIComponent(rawNameHeader);
+    } catch {
+      originalFilename = rawNameHeader;
+    }
+    const contentType = String(req.headers['content-type'] || '');
+    const declaredLength = Number(req.headers['content-length'] || 0);
+
+    if (declaredLength > MAX_VIDEO_BYTES) {
+      res.status(413).json({
+        detail: `Video file exceeds the maximum allowed size of ${Math.round(MAX_VIDEO_BYTES / (1024 * 1024))} MB.`,
+      });
+      return;
+    }
+
+    const validation = validateVideoUploadMeta(originalFilename, contentType);
+    if (!validation.ok) {
+      res.status(400).json({ detail: validation.error });
+      return;
+    }
+
+    const storedFilename = `${lecture.id}_${crypto.randomBytes(6).toString('hex')}${validation.ext}`;
+    const destPath = safeResolveUploadPath(storedFilename);
+    if (!destPath) {
+      res.status(500).json({ detail: 'Failed to prepare upload storage path.' });
+      return;
+    }
+
+    const writeStream = fs.createWriteStream(destPath);
+    let receivedBytes = 0;
+    let responded = false;
+    let aborted = false;
+
+    const failAndCleanup = (statusCode: number, message: string) => {
+      if (responded) return;
+      responded = true;
+      aborted = true;
+      writeStream.destroy();
+      fs.rm(destPath, { force: true }, () => {});
+      res.status(statusCode).json({ detail: message });
+    };
+
+    req.on('data', (chunk: Buffer) => {
+      if (aborted) return;
+      receivedBytes += chunk.length;
+      if (receivedBytes > MAX_VIDEO_BYTES) {
+        req.pause();
+        failAndCleanup(
+          413,
+          `Video file exceeds the maximum allowed size of ${Math.round(MAX_VIDEO_BYTES / (1024 * 1024))} MB.`
+        );
+      }
+    });
+
+    req.on('aborted', () => {
+      aborted = true;
+      writeStream.destroy();
+      fs.rm(destPath, { force: true }, () => {});
+    });
+
+    req.on('error', () => {
+      failAndCleanup(400, 'Upload connection was interrupted. Please try again.');
+    });
+
+    writeStream.on('error', () => {
+      failAndCleanup(500, 'Could not save the uploaded video file.');
+    });
+
+    writeStream.on('finish', () => {
+      if (responded || aborted) return;
+      if (receivedBytes === 0) {
+        failAndCleanup(400, 'Uploaded video file is empty.');
+        return;
+      }
+      responded = true;
+      const updated = updateLectureFileAndQueue({
+        lectureId: lecture.id,
+        originalFilename,
+        storedFilename,
+        mimeType: validation.normalizedMime,
+        fileSizeBytes: receivedBytes,
+      });
+      if (!updated) {
+        fs.rm(destPath, { force: true }, () => {});
+        res.status(404).json({ detail: 'Lecture record not found.' });
+        return;
+      }
+      // Kick off asynchronous ffprobe + thumbnail + audio + Gemini analysis pipeline
+      triggerLectureProcessing(updated.id);
+      res.status(202).json({
+        lecture: serializeLecture(updated, JWT_SECRET),
+        message: 'Video uploaded. Analysis has started.',
+      });
+    });
+
+    req.pipe(writeStream);
+  });
+
+  app.get('/api/lectures/:lecture_id/stream', (req, res) => {
+    const lectureId = req.params.lecture_id;
+    const token = String(req.query.st || '');
+    const payload = verifyMediaToken(token, lectureId, 'video', JWT_SECRET);
+    if (!payload) {
+      res.status(401).json({ detail: 'Invalid or expired media token.' });
+      return;
+    }
+
+    const lecture = getLectureById(lectureId);
+    if (!lecture || lecture.user_id !== payload.uid || !lecture.stored_filename) {
+      res.status(404).json({ detail: 'Lecture video not found.' });
+      return;
+    }
+
+    const filePath = safeResolveUploadPath(lecture.stored_filename);
+    if (!filePath || !fs.existsSync(filePath)) {
+      res.status(404).json({ detail: 'Video file missing on server.' });
+      return;
+    }
+
+    const stat = fs.statSync(filePath);
+    const totalSize = stat.size;
+    const rangeHeader = req.headers.range;
+
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Content-Type', lecture.mime_type || 'video/mp4');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+
+    if (rangeHeader) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+      if (!match) {
+        res.status(416).setHeader('Content-Range', `bytes */${totalSize}`).end();
+        return;
+      }
+      const start = match[1] ? Number(match[1]) : 0;
+      const end = match[2] ? Math.min(Number(match[2]), totalSize - 1) : totalSize - 1;
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= totalSize) {
+        res.status(416).setHeader('Content-Range', `bytes */${totalSize}`).end();
+        return;
+      }
+      const chunkSize = end - start + 1;
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
+      res.setHeader('Content-Length', chunkSize);
+      fs.createReadStream(filePath, { start, end }).pipe(res);
+    } else {
+      res.status(200);
+      res.setHeader('Content-Length', totalSize);
+      fs.createReadStream(filePath).pipe(res);
+    }
+  });
+
+  app.get('/api/lectures/:lecture_id/thumbnail', (req, res) => {
+    const lectureId = req.params.lecture_id;
+    const token = String(req.query.st || '');
+    const payload = verifyMediaToken(token, lectureId, 'thumb', JWT_SECRET);
+    if (!payload) {
+      res.status(401).json({ detail: 'Invalid or expired thumbnail token.' });
+      return;
+    }
+
+    const lecture = getLectureById(lectureId);
+    if (!lecture || lecture.user_id !== payload.uid || !lecture.thumbnail_filename) {
+      res.status(404).json({ detail: 'Thumbnail not found.' });
+      return;
+    }
+
+    const filePath = safeResolveUploadPath(lecture.thumbnail_filename);
+    if (!filePath || !fs.existsSync(filePath)) {
+      res.status(404).json({ detail: 'Thumbnail missing on server.' });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    fs.createReadStream(filePath).pipe(res);
+  });
+
+  app.patch('/api/lectures/:lecture_id', requireAuth, (req: AuthenticatedRequest, res) => {
+    const updated = renameLectureForUser(req.params.lecture_id, req.user!.sub, {
+      title: req.body?.title,
+      subject: req.body?.subject,
+      chapter: req.body?.chapter,
+    });
+    if (!updated) {
+      res.status(404).json({ detail: 'Lecture not found.' });
+      return;
+    }
+    res.json({ lecture: serializeLecture(updated, JWT_SECRET) });
+  });
+
+  app.delete('/api/lectures/:lecture_id', requireAuth, (req: AuthenticatedRequest, res) => {
+    const deleted = deleteLectureForUser(req.params.lecture_id, req.user!.sub);
+    if (!deleted) {
+      res.status(404).json({ detail: 'Lecture not found.' });
+      return;
+    }
+    res.json({ status: 'deleted', lecture_id: req.params.lecture_id });
+  });
+
+  app.post('/api/lectures/:lecture_id/retry', requireAuth, (req: AuthenticatedRequest, res) => {
+    const lecture = getLectureForUser(req.params.lecture_id, req.user!.sub);
+    if (!lecture) {
+      res.status(404).json({ detail: 'Lecture not found.' });
+      return;
+    }
+    if (!lecture.stored_filename) {
+      res.status(400).json({ detail: 'No uploaded video file is attached to this lecture.' });
+      return;
+    }
+    triggerLectureProcessing(lecture.id);
+    res.status(202).json({
+      lecture: serializeLecture(lecture, JWT_SECRET),
+      message: 'Re-analysis started.',
+    });
+  });
+
+  app.put('/api/lectures/:lecture_id/progress', requireAuth, (req: AuthenticatedRequest, res) => {
+    const position = Number(req.body?.position_seconds);
+    if (!Number.isFinite(position) || position < 0) {
+      res.status(400).json({ detail: 'Valid position_seconds is required.' });
+      return;
+    }
+    const updated = saveLectureProgress(req.params.lecture_id, req.user!.sub, position);
+    if (!updated) {
+      res.status(404).json({ detail: 'Lecture not found.' });
+      return;
+    }
+    res.json({ last_position_seconds: updated.last_position_seconds });
+  });
+
+  app.post('/api/lectures/:lecture_id/ask', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const lecture = getLectureForUser(req.params.lecture_id, req.user!.sub);
+    if (!lecture) {
+      res.status(404).json({ detail: 'Lecture not found.' });
+      return;
+    }
+    const question = String(req.body?.question ?? '').trim();
+    if (!question) {
+      res.status(400).json({ detail: 'Question cannot be empty.' });
+      return;
+    }
+    if (question.length > 1000) {
+      res.status(400).json({ detail: 'Question is too long (maximum 1000 characters).' });
+      return;
+    }
+    const rawTs = req.body?.current_timestamp;
+    const currentTimestamp =
+      rawTs !== null && rawTs !== undefined && Number.isFinite(Number(rawTs))
+        ? Math.max(0, Number(rawTs))
+        : null;
+    const language: 'en' | 'hi' = req.body?.language === 'hi' ? 'hi' : 'en';
+    const allowExternal = Boolean(req.body?.allow_external);
+    const revealSpoilers = Boolean(req.body?.reveal_spoilers);
+
+    try {
+      const result = await answerLectureDoubt({
+        lecture,
+        userId: req.user!.sub,
+        question,
+        currentTimestamp,
+        language,
+        allowExternal,
+        revealSpoilers,
+      });
+      res.json({
+        user_message: result.userMessage,
+        assistant_message: result.assistantMessage,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to answer doubt.';
+      const statusCode = /still being analysed|No analysed transcript/i.test(msg) ? 409 : 502;
+      res.status(statusCode).json({ detail: msg });
+    }
   });
 
   app.get('/api/lectures/:video_id', (req, res) => {
-    const video = videosMap.get(req.params.video_id);
-    if (!video) {
-      res.status(404).json({ detail: 'Video not found' });
+    const id = req.params.video_id;
+    // Public sample classroom lecture
+    const video = videosMap.get(id);
+    if (video) {
+      const transcript_chunks = transcriptChunksList
+        .filter((c) => c.video_id === video.id)
+        .sort((a, b) => a.start_time - b.start_time);
+      res.json({ video, transcript_chunks });
       return;
     }
-    const transcript_chunks = transcriptChunksList
-      .filter((c) => c.video_id === video.id)
-      .sort((a, b) => a.start_time - b.start_time);
-    res.json({ video, transcript_chunks });
+
+    // Personal uploaded lecture requires strict auth + ownership check
+    requireAuth(req as AuthenticatedRequest, res, () => {
+      const userReq = req as AuthenticatedRequest;
+      const lecture = getLectureForUser(id, userReq.user!.sub);
+      if (!lecture) {
+        res.status(404).json({ detail: 'Lecture not found.' });
+        return;
+      }
+      const chunks = getLectureChunks(lecture.id).map(({ tokens: _t, ...rest }) => rest);
+      const chatHistory = getLectureChat(lecture.id, userReq.user!.sub);
+      res.json({
+        lecture: serializeLecture(lecture, JWT_SECRET),
+        transcript_chunks: chunks,
+        chat_history: chatHistory,
+      });
+    });
   });
 
   app.post('/api/lectures/add', requireAuth, (req, res) => {
