@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldAlert, UserCheck } from 'lucide-react';
+import { ShieldAlert, UserCheck, Loader2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../types/auth';
 import { Card } from '../ui/Card';
@@ -17,7 +17,16 @@ export const RoleGate: React.FC<RoleGateProps> = ({
   children,
   onOpenAuth,
 }) => {
-  const { user, hasRole } = useAuth();
+  const { user, hasRole, isLoading } = useAuth();
+
+  if (isLoading) {
+    return (
+      <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-[var(--ink-muted)]">
+        <Loader2 className="w-5 h-5 animate-spin text-[var(--marigold-accent)]" />
+        <span>Verifying your session...</span>
+      </div>
+    );
+  }
 
   if (hasRole(allowedRoles)) {
     return <>{children}</>;

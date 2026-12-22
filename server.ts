@@ -26,6 +26,18 @@ import {
   triggerLectureProcessing,
   answerLectureDoubt,
 } from './server/lecturesPipeline.ts';
+import {
+  initAskStorage,
+  listConversationsForUser,
+  getConversationForUser,
+  getMessagesForConversation,
+  createConversationForUser,
+  renameConversationForUser,
+  deleteConversationForUser,
+  sendAskMessage,
+  generateDynamicSingleTurnDoubt,
+  matchRelevantNotes,
+} from './server/askTutor.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -214,11 +226,25 @@ function createJwtToken(
   return `${signingInput}.${base64UrlEncode(sig)}`;
 }
 
+function extractBearerToken(authHeader: string | undefined): string | null {
+  if (!authHeader || typeof authHeader !== 'string') return null;
+  const match = /^Bearer\s+(\S+)$/i.exec(authHeader.trim());
+  if (!match) return null;
+  const token = match[1].trim();
+  if (!token || token === 'undefined' || token === 'null') return null;
+  return token;
+}
+
 function decodeJwtToken(token: string): JwtPayload | null {
   try {
+    if (!token || typeof token !== 'string') return null;
     const parts = token.split('.');
-    if (parts.length !== 3) return null;
+    if (parts.length !== 3 || parts.some((p) => !p)) return null;
     const [encodedHeader, encodedBody, encodedSig] = parts;
+
+    const header = JSON.parse(base64UrlDecode(encodedHeader).toString('utf8')) as { alg?: string; typ?: string };
+    if (header?.alg !== 'HS256') return null;
+
     const signingInput = `${encodedHeader}.${encodedBody}`;
     const expectedSig = crypto.createHmac('sha256', JWT_SECRET).update(signingInput).digest();
     const actualSig = base64UrlDecode(encodedSig);
@@ -226,7 +252,10 @@ function decodeJwtToken(token: string): JwtPayload | null {
       return null;
     }
     const payload = JSON.parse(base64UrlDecode(encodedBody).toString('utf8')) as JwtPayload;
-    if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000)) {
+    if (!payload || typeof payload.sub !== 'string' || !payload.sub.trim()) {
+      return null;
+    }
+    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp < Math.floor(Date.now() / 1000)) {
       return null;
     }
     return payload;
@@ -614,12 +643,11 @@ function sanitizeUser(u: UserRecord) {
 }
 
 function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-  const auth = req.headers.authorization;
-  if (!auth || !auth.startsWith('Bearer ')) {
+  const token = extractBearerToken(req.headers.authorization);
+  if (!token) {
     res.status(401).json({ detail: 'Missing or invalid Authorization header' });
     return;
   }
-  const token = auth.slice(7).trim();
   const payload = decodeJwtToken(token);
   if (!payload || !payload.sub) {
     res.status(401).json({ detail: 'Invalid or expired token' });
@@ -1045,6 +1073,7 @@ function solvePauseDoubt(
 // ---------------------------------------------------------------------------
 async function createApp() {
   initLecturesStorage();
+  initAskStorage();
   const app = express();
   app.use(express.json({ limit: '15mb' }));
 
@@ -1267,7 +1296,103 @@ async function createApp() {
     res.json({ status: 'success', message: `Note ${noteId} deleted successfully.` });
   });
 
-  // Doubts (Understand-First Pipeline)
+  // Dynamic Multi-Turn AI Learning Assistant (ASK)
+  app.get('/api/ask/conversations', requireAuth, (req: AuthenticatedRequest, res) => {
+    const conversations = listConversationsForUser(req.user!.sub);
+    res.json({ conversations });
+  });
+
+  app.post('/api/ask/conversations', requireAuth, (req: AuthenticatedRequest, res) => {
+    const title = String(req.body?.title || 'New Study Chat').trim();
+    const conversation = createConversationForUser(req.user!.sub, title);
+    res.status(201).json({ conversation });
+  });
+
+  app.get('/api/ask/conversations/:conversation_id', requireAuth, (req: AuthenticatedRequest, res) => {
+    const conversation = getConversationForUser(req.params.conversation_id, req.user!.sub);
+    if (!conversation) {
+      res.status(404).json({ detail: 'Conversation not found.' });
+      return;
+    }
+    const messages = getMessagesForConversation(conversation.id, req.user!.sub);
+    res.json({ conversation, messages });
+  });
+
+  app.patch('/api/ask/conversations/:conversation_id', requireAuth, (req: AuthenticatedRequest, res) => {
+    const title = String(req.body?.title ?? '').trim();
+    if (!title) {
+      res.status(400).json({ detail: 'Conversation title cannot be empty.' });
+      return;
+    }
+    const updated = renameConversationForUser(req.params.conversation_id, req.user!.sub, title);
+    if (!updated) {
+      res.status(404).json({ detail: 'Conversation not found.' });
+      return;
+    }
+    res.json({ conversation: updated });
+  });
+
+  app.delete('/api/ask/conversations/:conversation_id', requireAuth, (req: AuthenticatedRequest, res) => {
+    const deleted = deleteConversationForUser(req.params.conversation_id, req.user!.sub);
+    if (!deleted) {
+      res.status(404).json({ detail: 'Conversation not found.' });
+      return;
+    }
+    res.json({ status: 'deleted', conversation_id: req.params.conversation_id });
+  });
+
+  app.post('/api/ask/message', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const question = String(req.body?.question ?? '');
+    const conversationId = req.body?.conversation_id ? String(req.body.conversation_id) : null;
+    const preferredLanguageRaw = String(req.body?.preferred_language || 'auto');
+    const preferredLanguage: 'auto' | 'en' | 'hi' =
+      preferredLanguageRaw === 'hi' ? 'hi' : preferredLanguageRaw === 'en' ? 'en' : 'auto';
+    const user = usersMap.get(req.user!.sub);
+    const studentNotes = noteChunksList
+      .filter((c) => c.user_id === req.user!.sub)
+      .map((c) => ({
+        note_id: c.note_id,
+        page_number: c.page_number,
+        heading: c.heading,
+        content: c.content,
+      }));
+
+    try {
+      const result = await sendAskMessage({
+        userId: req.user!.sub,
+        conversationId,
+        question,
+        imageInput: req.body?.image,
+        preferredLanguage,
+        studentNotes,
+        studentProfile: {
+          name: user?.name || 'Student',
+          language: user?.language || 'en',
+          exam: user?.exam || 'General',
+          subjects: user?.subjects || 'All subjects',
+          level: user?.level || 'intermediate',
+        },
+      });
+      res.json({
+        conversation: result.conversation,
+        user_message: result.userMessage,
+        assistant_message: result.assistantMessage,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to generate AI response.';
+      const status =
+        /not found/i.test(msg)
+          ? 404
+          : /Please type|Unsupported image|exceeds the 4 MB|does not appear/i.test(msg)
+            ? 400
+            : /GEMINI_API_KEY/i.test(msg)
+              ? 503
+              : 502;
+      res.status(status).json({ detail: msg });
+    }
+  });
+
+  // Doubts (Upgraded to real dynamic Gemini generation — no hardcoded templates)
   app.post('/api/doubts/ask', requireAuth, async (req: AuthenticatedRequest, res) => {
     const qClean = String(req.body?.question ?? '').trim();
     if (!qClean) {
@@ -1276,51 +1401,73 @@ async function createApp() {
     }
     const mode = String(req.body?.mode || 'simple');
     const override = req.body?.detected_override;
+    const preferredLanguage: 'auto' | 'en' | 'hi' =
+      override?.language === 'hi' ? 'hi' : override?.language === 'en' ? 'en' : 'auto';
 
-    const detected = override
-      ? {
-          language: (override.language === 'en' ? 'en' : 'hi') as 'hi' | 'en',
-          question_type: override.question_type || 'conceptual',
-          topic: override.topic || 'General Syllabus',
-          level: override.level || 'intermediate',
-        }
-      : detectIntent(qClean);
+    const user = usersMap.get(req.user!.sub);
+    const userNoteSnippets = noteChunksList
+      .filter((c) => c.user_id === req.user!.sub)
+      .map((c) => ({
+        note_id: c.note_id,
+        page_number: c.page_number,
+        heading: c.heading,
+        content: c.content,
+      }));
+    const matchedNotes = matchRelevantNotes(qClean, userNoteSnippets);
 
-    const chunks = searchVectorChunks(detected.topic, undefined, 3);
-    const weakTopics = topicStatsList
-      .filter((s) => s.user_id === req.user!.sub && s.accuracy < 0.75)
-      .sort((a, b) => a.accuracy - b.accuracy)
-      .map((s) => `${s.topic} (${Math.round(s.accuracy * 100)}% mastery)`);
+    try {
+      const { output, citations } = await generateDynamicSingleTurnDoubt({
+        question: qClean,
+        matchedNotes,
+        studentProfile: {
+          name: user?.name || 'Student',
+          language: user?.language || 'en',
+          exam: user?.exam || 'General',
+          subjects: user?.subjects || 'All subjects',
+          level: user?.level || 'intermediate',
+        },
+        preferredLanguage,
+      });
 
-    const clarification = checkNeedsClarification(detected);
-    const answerResult = await generateDoubtAnswer(qClean, detected, chunks, weakTopics, mode);
+      const doubtId = `dbt_${crypto.randomBytes(5).toString('hex')}`;
+      const confidence: 'High' | 'Medium' | 'Low' = citations.length > 0 ? 'High' : 'Medium';
+      const sourceCitation =
+        citations.length > 0 ? `${citations[0].source} - ${citations[0].section}` : '';
 
-    const doubtId = `dbt_${crypto.randomBytes(5).toString('hex')}`;
-    const sourceCitation =
-      answerResult.citations.length > 0
-        ? `${answerResult.citations[0].source} - ${answerResult.citations[0].section}`
-        : '';
+      doubtsList.unshift({
+        id: doubtId,
+        user_id: req.user!.sub,
+        question: qClean,
+        answer: output.answer_markdown,
+        source_citation: sourceCitation,
+        confidence_score: confidence === 'High' ? 0.95 : 0.8,
+        outcome_type: 'ask_notes_chat',
+        answered_later: 0,
+        created_at: new Date().toISOString(),
+      });
 
-    doubtsList.unshift({
-      id: doubtId,
-      user_id: req.user!.sub,
-      question: qClean,
-      answer: answerResult.answer,
-      source_citation: sourceCitation,
-      confidence_score:
-        answerResult.confidence === 'High' ? 0.95 : answerResult.confidence === 'Medium' ? 0.75 : 0.4,
-      outcome_type: 'ask_notes_chat',
-      answered_later: 0,
-      created_at: new Date().toISOString(),
-    });
-
-    res.json({
-      id: doubtId,
-      question: qClean,
-      detected,
-      clarification,
-      ...answerResult,
-    });
+      res.json({
+        id: doubtId,
+        question: qClean,
+        detected: {
+          language: output.language,
+          question_type: output.question_type,
+          topic: output.topic,
+          level: user?.level || 'intermediate',
+        },
+        clarification: null,
+        answer: output.answer_markdown,
+        mode,
+        confidence,
+        citations,
+        low_confidence_warning: null,
+        weak_topics_noted: [],
+        follow_up_suggestions: output.follow_up_suggestions,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to generate AI response.';
+      res.status(502).json({ detail: msg });
+    }
   });
 
   app.get('/api/doubts/history', requireAuth, (req: AuthenticatedRequest, res) => {
@@ -1333,17 +1480,13 @@ async function createApp() {
     const videos = Array.from(videosMap.values()).sort((a, b) =>
       b.created_at.localeCompare(a.created_at)
     );
-    // Also include authenticated user's personal uploaded lectures when Bearer token is present
+    // Also include authenticated user's personal uploaded lectures when a valid Bearer token is present
     let personalLectures: ReturnType<typeof serializeLecture>[] = [];
-    const authHeader = req.headers.authorization || '';
-    if (authHeader.startsWith('Bearer ')) {
-      try {
-        const decoded = decodeJwtToken(authHeader.slice(7));
-        if (decoded?.sub) {
-          personalLectures = listUserLectures(decoded.sub).map((l) => serializeLecture(l, JWT_SECRET));
-        }
-      } catch {
-        // ignore invalid optional token on sample list
+    const optionalToken = extractBearerToken(req.headers.authorization);
+    if (optionalToken) {
+      const decoded = decodeJwtToken(optionalToken);
+      if (decoded?.sub) {
+        personalLectures = listUserLectures(decoded.sub).map((l) => serializeLecture(l, JWT_SECRET));
       }
     }
     res.json({ videos, lectures: personalLectures });

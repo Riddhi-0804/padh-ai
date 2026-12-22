@@ -87,7 +87,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
               <button
                 type="button"
-                onClick={logout}
+                onClick={() => logout('manual')}
                 className="p-2 rounded-full border border-[var(--paper-border)] bg-[var(--paper-card)] text-[var(--ink-muted)] hover:text-[var(--brick-red)] hover:border-[var(--brick-red-border)] transition-colors cursor-pointer shrink-0"
                 title={t.auth.signOut}
                 aria-label={t.auth.signOut}

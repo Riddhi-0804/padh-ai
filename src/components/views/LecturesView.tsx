@@ -9,6 +9,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { useAuth } from '../../context/AuthContext';
 import { useBandwidth } from '../../context/BandwidthContext';
 import {
   VideoLecture,
@@ -37,6 +38,7 @@ type ViewMode = 'library' | 'uploaded' | 'sample';
 
 export const LecturesView: React.FC<LecturesViewProps> = ({ onTriggerToast }) => {
   const { language } = useLanguage();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
   const { isLowBandwidth } = useBandwidth();
   const isHindi = language === 'hi';
 
@@ -110,13 +112,23 @@ export const LecturesView: React.FC<LecturesViewProps> = ({ onTriggerToast }) =>
     }
   }, []);
 
-  // Initial load of personal library
+  // Initial load of personal library only once auth is ready
   useEffect(() => {
+    if (authLoading) return;
+    if (!isAuthenticated) {
+      setLibrary([]);
+      setActiveLecture(null);
+      setActiveSegments([]);
+      setChatMessages([]);
+      setIsLibraryLoading(false);
+      return;
+    }
     void loadLibrary(true);
-  }, [loadLibrary]);
+  }, [authLoading, isAuthenticated, loadLibrary]);
 
-  // Poll library status when any lecture is still processing/analysing
+  // Poll library status when authenticated and any lecture is still processing/analysing
   useEffect(() => {
+    if (authLoading || !isAuthenticated) return;
     const hasPending = library.some(
       (l) => l.status === 'uploading' || l.status === 'processing' || l.status === 'analysing'
     );
@@ -125,7 +137,7 @@ export const LecturesView: React.FC<LecturesViewProps> = ({ onTriggerToast }) =>
       void loadLibrary(false);
     }, 3000);
     return () => window.clearInterval(timer);
-  }, [library, loadLibrary]);
+  }, [authLoading, isAuthenticated, library, loadLibrary]);
 
   // Poll active lecture workspace when opened while still processing/analysing
   useEffect(() => {

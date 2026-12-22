@@ -9,6 +9,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { useAuth } from '../../context/AuthContext';
 import {
   TestQuestion,
   AnswerSubmission,
@@ -30,6 +31,7 @@ interface PracticeViewProps {
 
 export const PracticeView: React.FC<PracticeViewProps> = ({ onTriggerToast }) => {
   const { t, language } = useLanguage();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
 
   // State: 'dashboard' | 'taking' | 'result'
   const [viewState, setViewState] = useState<'dashboard' | 'taking' | 'result'>('dashboard');
@@ -51,8 +53,9 @@ export const PracticeView: React.FC<PracticeViewProps> = ({ onTriggerToast }) =>
   const [latestResult, setLatestResult] = useState<TestResult | null>(null);
 
   useEffect(() => {
+    if (authLoading || !isAuthenticated) return;
     loadStats();
-  }, []);
+  }, [authLoading, isAuthenticated]);
 
   const loadStats = async () => {
     const data = await practiceService.getStats();

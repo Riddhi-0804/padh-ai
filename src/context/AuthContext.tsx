@@ -1,6 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { User, UserRole, OnboardingData } from '../types/auth';
-import { apiFetch, getStoredToken, TOKEN_STORAGE_KEY } from '../services/api';
+import {
+  apiFetch,
+  getStoredToken,
+  isValidTokenFormat,
+  resetUnauthorizedGuard,
+  TOKEN_STORAGE_KEY,
+} from '../services/api';
 
 const USER_STORAGE_KEY = 'padhai_auth_user';
 
@@ -16,16 +22,29 @@ function normalizeUser(raw: any): User {
   } as User;
 }
 
+function readCachedUser(): User | null {
+  try {
+    const raw = localStorage.getItem(USER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && parsed.id && parsed.email ? normalizeUser(parsed) : null;
+  } catch {
+    return null;
+  }
+}
+
 interface AuthContextType {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  sessionExpired: boolean;
   showOnboarding: boolean;
   /** Resolves to null on success, or an error code for the sign-in form. */
   login: (email: string, password: string) => Promise<string | null>;
   register: (name: string, email: string, password: string, role: UserRole) => Promise<string | null>;
-  logout: () => void;
+  logout: (reason?: 'manual' | 'expired') => void;
+  clearSessionExpired: () => void;
   completeOnboarding: (data: OnboardingData) => Promise<void>;
   hasRole: (roles: UserRole[]) => boolean;
   setShowOnboarding: (show: boolean) => void;
@@ -37,26 +56,40 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(() => getStoredToken());
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [sessionExpired, setSessionExpired] = useState<boolean>(false);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
 
   const clearSession = useCallback(() => {
     setUser(null);
     setToken(null);
-    localStorage.removeItem(USER_STORAGE_KEY);
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    try {
+      localStorage.removeItem(USER_STORAGE_KEY);
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
   }, []);
 
   const applySession = useCallback((nextToken: string, rawUser: unknown) => {
-    const nextUser = normalizeUser(rawUser);
-    if (nextToken) {
-      localStorage.setItem(TOKEN_STORAGE_KEY, nextToken);
-      setToken(nextToken);
+    if (!isValidTokenFormat(nextToken)) {
+      clearSession();
+      return;
     }
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(nextUser));
+    const cleanToken = nextToken.trim();
+    const nextUser = normalizeUser(rawUser);
+    try {
+      localStorage.setItem(TOKEN_STORAGE_KEY, cleanToken);
+      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(nextUser));
+    } catch {
+      // ignore storage errors
+    }
+    resetUnauthorizedGuard();
+    setSessionExpired(false);
+    setToken(cleanToken);
     setUser(nextUser);
-  }, []);
+  }, [clearSession]);
 
-  // The token is only trusted after GET /api/auth/me confirms who it belongs to.
+  // Verify stored token on startup BEFORE protected views send requests.
   useEffect(() => {
     const storedToken = getStoredToken();
     if (!storedToken) {
@@ -68,12 +101,44 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let cancelled = false;
     (async () => {
       try {
-        const res = await apiFetch('/api/auth/me');
-        if (!res.ok) throw new Error('invalid_session');
+        const res = await apiFetch('/api/auth/me', {}, { skipAuthError: true });
+        if (res.status === 401 || res.status === 403 || res.status === 404) {
+          if (!cancelled) {
+            clearSession();
+            setSessionExpired(true);
+          }
+          return;
+        }
+        if (!res.ok) {
+          // Transient server error: keep cached user if available instead of wiping session
+          const cached = readCachedUser();
+          if (!cancelled) {
+            if (cached) {
+              setToken(storedToken);
+              setUser(cached);
+            } else {
+              clearSession();
+            }
+          }
+          return;
+        }
         const data = await res.json();
-        if (!cancelled) applySession(storedToken, data.user);
+        if (!cancelled && data?.user) {
+          applySession(storedToken, data.user);
+        } else if (!cancelled) {
+          clearSession();
+        }
       } catch {
-        if (!cancelled) clearSession();
+        // Network offline: preserve cached session cleanly until connectivity returns
+        const cached = readCachedUser();
+        if (!cancelled) {
+          if (cached) {
+            setToken(storedToken);
+            setUser(cached);
+          } else {
+            clearSession();
+          }
+        }
       } finally {
         if (!cancelled) setIsLoading(false);
       }
@@ -85,7 +150,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [applySession, clearSession]);
 
   useEffect(() => {
-    // If student hasn't finished onboarding, trigger onboarding modal
     if (user && !user.onboarding_completed && user.role === 'student') {
       setShowOnboarding(true);
     }
@@ -100,11 +164,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           method: 'POST',
           body: JSON.stringify({ email: email.trim(), password }),
         },
-        { skipAuthError: true }
+        { skipAuthError: true, isPublic: true }
       );
 
       if (res.ok) {
         const data = await res.json();
+        if (!isValidTokenFormat(data?.token) || !data?.user) {
+          return 'server';
+        }
         applySession(data.token, data.user);
         return null;
       }
@@ -136,11 +203,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             role,
           }),
         },
-        { skipAuthError: true }
+        { skipAuthError: true, isPublic: true }
       );
 
       if (res.ok) {
         const data = await res.json();
+        if (!isValidTokenFormat(data?.token) || !data?.user) {
+          return 'server';
+        }
         applySession(data.token, data.user);
         return null;
       }
@@ -157,6 +227,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const completeOnboarding = async (data: OnboardingData): Promise<void> => {
     if (!user) return;
+    const currentToken = getStoredToken() || token;
+    if (!currentToken) return;
+
     const payload = {
       language: data.language,
       exam: data.exam,
@@ -171,7 +244,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       if (res.ok) {
         const body = await res.json();
-        applySession(token || getStoredToken() || '', body.user);
+        applySession(currentToken, body.user);
         setShowOnboarding(false);
         return;
       }
@@ -185,10 +258,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setShowOnboarding(false);
   };
 
-  const logout = useCallback(() => {
-    clearSession();
-    setShowOnboarding(false);
-  }, [clearSession]);
+  const logout = useCallback(
+    (reason: 'manual' | 'expired' = 'manual') => {
+      clearSession();
+      setShowOnboarding(false);
+      setSessionExpired(reason === 'expired');
+    },
+    [clearSession]
+  );
+
+  const clearSessionExpired = useCallback(() => {
+    setSessionExpired(false);
+  }, []);
 
   const hasRole = (roles: UserRole[]): boolean => {
     if (!user) return false;
@@ -200,12 +281,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         user,
         token,
-        isAuthenticated: !!user,
+        isAuthenticated: Boolean(user && token),
         isLoading,
+        sessionExpired,
         showOnboarding,
         login,
         register,
         logout,
+        clearSessionExpired,
         completeOnboarding,
         hasRole,
         setShowOnboarding,

@@ -7,7 +7,7 @@ import {
   UploadedLectureDetail,
   AskLectureResponse,
 } from '../types/lectures';
-import { apiFetch, getStoredToken } from './api';
+import { apiFetch, getAuthorizationHeader, notifyUnauthorized, readApiErrorMessage } from './api';
 
 const SEED_VIDEO: VideoLecture = {
   id: 'vid_physics_rayoptics_01',
@@ -81,15 +81,7 @@ export function formatFileSize(bytes: number): string {
 }
 
 async function parseErrorDetail(res: Response, fallback: string): Promise<string> {
-  try {
-    const data = await res.json();
-    if (data && typeof data.detail === 'string' && data.detail.trim()) {
-      return data.detail.trim();
-    }
-  } catch {
-    // ignore JSON parse error
-  }
-  return fallback;
+  return readApiErrorMessage(res, fallback);
 }
 
 class LecturesService {
@@ -140,12 +132,16 @@ class LecturesService {
     onProgress: (percent: number, loaded: number, total: number) => void
   ): Promise<UploadedLecture> {
     return new Promise((resolve, reject) => {
+      const authHeader = getAuthorizationHeader();
+      if (!authHeader) {
+        notifyUnauthorized();
+        reject(new Error('Your session has expired or you are not signed in. Please sign in to upload a lecture.'));
+        return;
+      }
+
       const xhr = new XMLHttpRequest();
       xhr.open('PUT', `/api/lectures/${encodeURIComponent(lectureId)}/upload`);
-      const token = getStoredToken();
-      if (token) {
-        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-      }
+      xhr.setRequestHeader('Authorization', authHeader);
       xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
       xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
 
@@ -156,6 +152,11 @@ class LecturesService {
       };
 
       xhr.onload = () => {
+        if (xhr.status === 401) {
+          notifyUnauthorized();
+          reject(new Error('Your session has expired. Please sign in again to upload your lecture.'));
+          return;
+        }
         let parsed: { lecture?: UploadedLecture; detail?: string } = {};
         try {
           parsed = JSON.parse(xhr.responseText || '{}');

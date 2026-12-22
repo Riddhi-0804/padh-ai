@@ -17,7 +17,7 @@ export const UnderstoodHeader: React.FC<UnderstoodHeaderProps> = ({
   const [isEditing, setIsEditing] = useState(false);
   const [lang, setLang] = useState<'hi' | 'en'>(detected.language);
   const [topic, setTopic] = useState(detected.topic);
-  const [level, setLevel] = useState<'beginner' | 'intermediate' | 'advanced'>(detected.level);
+  const [level, setLevel] = useState<'beginner' | 'intermediate' | 'advanced'>(detected.level || 'intermediate');
 
   const handleSave = () => {
     onUpdate({

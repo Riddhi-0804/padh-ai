@@ -10,6 +10,7 @@ import { Toast } from './components/ui/Toast';
 import { AuthModal } from './components/auth/AuthModal';
 import { OnboardingModal } from './components/auth/OnboardingModal';
 import { RoleGate } from './components/auth/RoleGate';
+import { AuthGate } from './components/auth/AuthGate';
 import { BandwidthProvider } from './context/BandwidthContext';
 import { OfflineIndicator } from './components/ui/OfflineIndicator';
 import { LandingPage } from './components/landing/LandingPage';
@@ -32,14 +33,38 @@ const PadhAIContent: React.FC = () => {
   });
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [isAuthOpen, setIsAuthOpen] = useState<boolean>(false);
+  const [pendingRoute, setPendingRoute] = useState<AppRoute | null>(null);
 
-  const { showOnboarding, setShowOnboarding, isAuthenticated, isLoading, logout } = useAuth();
+  const {
+    showOnboarding,
+    isAuthenticated,
+    isLoading,
+    sessionExpired,
+    clearSessionExpired,
+    logout,
+  } = useAuth();
 
-  // Any 401 from the API clears the session; the effect below returns to sign-in.
+  // Any 401 from a protected API call clears the session with 'expired' reason.
   useEffect(() => {
-    setUnauthorizedHandler(logout);
+    setUnauthorizedHandler(() => {
+      logout('expired');
+    });
     return () => setUnauthorizedHandler(null);
   }, [logout]);
+
+  // Show a clear toast when a session expires unexpectedly.
+  useEffect(() => {
+    if (sessionExpired && !isLoading) {
+      setIsAuthOpen(true);
+      setToast({
+        id: String(Date.now()),
+        title: 'Session Expired',
+        description: 'Please sign in again to continue.',
+        type: 'info',
+      });
+      clearSessionExpired();
+    }
+  }, [sessionExpired, isLoading, clearSessionExpired]);
 
   // A stored session must survive a refresh: land on the dashboard instead of
   // falling back to the marketing page while the token is still valid.
@@ -87,6 +112,13 @@ const PadhAIContent: React.FC = () => {
     });
   };
 
+  const openAuthForRoute = (route?: AppRoute) => {
+    if (route && route !== 'landing') {
+      setPendingRoute(route);
+    }
+    setIsAuthOpen(true);
+  };
+
   const renderActiveRoute = () => {
     switch (currentRoute) {
       case 'landing':
@@ -94,7 +126,7 @@ const PadhAIContent: React.FC = () => {
           <LandingPage
             onStart={(route) => {
               if (!isAuthenticated) {
-                setIsAuthOpen(true);
+                openAuthForRoute(route);
               } else {
                 setCurrentRoute(route);
               }
@@ -102,19 +134,47 @@ const PadhAIContent: React.FC = () => {
           />
         );
       case 'dashboard':
-        return <DashboardView onNavigate={setCurrentRoute} onTriggerToast={showToast} />;
+        return (
+          <AuthGate sectionLabel="Dashboard" onOpenAuth={() => openAuthForRoute('dashboard')}>
+            <DashboardView onNavigate={setCurrentRoute} onTriggerToast={showToast} />
+          </AuthGate>
+        );
       case 'notes':
-        return <NotesView onTriggerToast={showToast} />;
+        return (
+          <AuthGate sectionLabel="Notes" onOpenAuth={() => openAuthForRoute('notes')}>
+            <NotesView onTriggerToast={showToast} />
+          </AuthGate>
+        );
       case 'ask':
-        return <AskView onTriggerToast={showToast} />;
+        return (
+          <AuthGate sectionLabel="Ask PadhAI" onOpenAuth={() => openAuthForRoute('ask')}>
+            <AskView onTriggerToast={showToast} />
+          </AuthGate>
+        );
       case 'lectures':
-        return <LecturesView onTriggerToast={showToast} />;
+        return (
+          <AuthGate sectionLabel="Lectures" onOpenAuth={() => openAuthForRoute('lectures')}>
+            <LecturesView onTriggerToast={showToast} />
+          </AuthGate>
+        );
       case 'practice':
-        return <PracticeView onTriggerToast={showToast} />;
+        return (
+          <AuthGate sectionLabel="Practice" onOpenAuth={() => openAuthForRoute('practice')}>
+            <PracticeView onTriggerToast={showToast} />
+          </AuthGate>
+        );
       case 'flashcards':
-        return <FlashcardsView onTriggerToast={showToast} />;
+        return (
+          <AuthGate sectionLabel="Flashcards" onOpenAuth={() => openAuthForRoute('flashcards')}>
+            <FlashcardsView onTriggerToast={showToast} />
+          </AuthGate>
+        );
       case 'planner':
-        return <PlannerView onTriggerToast={showToast} />;
+        return (
+          <AuthGate sectionLabel="Planner" onOpenAuth={() => openAuthForRoute('planner')}>
+            <PlannerView onTriggerToast={showToast} />
+          </AuthGate>
+        );
 
       // Role-protected routes
       case 'teacher-desk':
@@ -181,7 +241,11 @@ const PadhAIContent: React.FC = () => {
         isOpen={isAuthOpen}
         onClose={() => setIsAuthOpen(false)}
         onSuccessToast={(msg) => showToast(msg, undefined, 'success')}
-        onAuthenticated={() => setCurrentRoute('dashboard')}
+        onAuthenticated={() => {
+          const target = pendingRoute || (currentRoute === 'landing' ? 'dashboard' : currentRoute);
+          setPendingRoute(null);
+          setCurrentRoute(target);
+        }}
       />
 
       {/* Onboarding Wizard Modal */}
