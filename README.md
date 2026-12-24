@@ -1,114 +1,103 @@
-# PadhAI
+# 🧠 PadhAI
 
-A study app for Indian students that helps you get unstuck without handing you the answer.
+### Learn without getting spoiled.
 
-You open a lecture, pause where you got confused, and ask. PadhAI answers using only what the teacher has covered up to that second. If the teacher explains it a few minutes later, you get a hint and the timestamp instead of the answer, plus a "Show me anyway" button if you really want it.
+PadhAI is an AI-powered study companion built for students who want to understand concepts rather than simply memorize answers.
 
-It also makes practice tests from your own notes, checks your written answers, tracks the topics you keep getting wrong, and schedules flashcards. The interface works in English and Hindi.
+Unlike a traditional AI chatbot, PadhAI focuses on helping students learn at the right moment. Its unique pause-point doubt solver understands where a student is in a lecture and provides explanations based on what the teacher has covered so far — without revealing concepts that haven't been taught yet.
 
+From interactive doubt solving to personalized practice, notes, and flashcards, PadhAI brings essential learning tools together in one place.
 
-## Why we built it
+**Your Learning. Your Pace. Your Way.**
 
-About 27% of Indian school students already pay for private coaching (NSS CMS: Education, 2025). The free alternative is a general chatbot, and that has its own problem. In a PNAS study of nearly a thousand high-school maths students, those who used a plain ChatGPT-style tutor did better in practice and then worse on a later exam without it. A tutor with guardrails avoided most of that drop (Bastani et al., 2025).
+---
 
-PadhAI is our attempt at the guardrailed version for lecture videos: help at the right moment, without spoiling what the teacher is about to explain.
+## 🎯 Why We Built It
 
-## The pause-point doubt solver
+Students often turn to AI tools when they get stuck while studying. However, getting an immediate answer isn't always the same as understanding a concept.
 
-When a student pauses at time `t` and asks a doubt, one of three things happens:
+A student watching a lecture might ask a question about something the teacher hasn't explained yet. A conventional AI chatbot may reveal the entire answer, unintentionally spoiling the learning process.
 
-| Outcome | When | What the student sees |
-|---|---|---|
-| Answer now | The lecture has already covered it | A full explanation, citing the lecture timestamp |
-| Answered later | The teacher explains it after `t` | A hint and the timestamp, not the answer |
-| Not covered | The lecture never covers it | A full answer, tagged as an extra concept |
+We wanted to build something different.
 
-How it works:
+**PadhAI is designed to guide students towards understanding instead of simply giving away answers.**
 
-- Only transcript chunks with `end_time <= t` are used to answer.
-- A separate lookahead check looks at later chunks and returns just a yes/no and a timestamp, never their text.
-- A leak guard checks the reply before it is shown.
+Our goal is to make quality learning support more accessible, interactive, and personalized for students.
 
-## What works today
+---
 
-This is a hackathon prototype. Here is the honest state of each part.
+## ✨ What Makes PadhAI Different?
 
-| Area | State |
+### ⏱️ The Pause-Point Doubt Solver
+
+PadhAI's lecture-based doubt-solving system considers the exact point at which a student pauses a lecture.
+
+Depending on the lecture content, it provides three possible outcomes:
+
+| Situation | What PadhAI Does |
 |---|---|
-| Sign up, login, roles (student, teacher, parent, admin) | Working |
-| Notes from typed or pasted text, search | Working |
-| Answers grounded in your notes, with citations | Working |
-| Pause-point doubt solver | Working on the seeded lectures |
-| Practice tests, answer evaluation, weak-topic tracking | Working |
-| Flashcards with spaced repetition (SM-2) | Working |
-| Voice input for doubts | Uses the browser's speech recognition, so it depends on the browser |
-| Installable app, low-data mode | Working |
-| PDF and image notes | Upload screen only. Text extraction is simulated |
-| Real video playback | Not yet. The player steps through a seeded transcript |
-| Study planner | Shows a sample plan |
-| Teacher, parent and admin dashboards | Show sample data |
-| Saving data | In server memory only. Everything resets when the server restarts |
-| Languages | English and Hindi |
+| Already explained | Provides a detailed answer with the relevant lecture timestamp. |
+| Explained later | Gives a hint and the timestamp where the teacher explains it, without revealing the answer. |
+| Not covered | Provides an explanation as an extra concept. |
 
-## Tech stack
+This approach helps students learn independently without spoiling upcoming explanations.
 
-- Frontend: React 19, TypeScript, Tailwind CSS 4, Vite, vite-plugin-pwa
-- Backend: Node.js and Express in a single file (`server.ts`) that also serves the frontend
-- AI: Google Gemini (`gemini-2.5-flash`) through `@google/genai`, called only from the server, with a built-in mock mode that needs no key
-- Auth: PBKDF2-SHA256 password hashing and HS256 JWTs, using Node's `crypto`
-- Search over notes and transcripts: cosine similarity on embeddings kept in memory
+### 🤖 Dynamic AI Learning
 
-## Run it 
-https://padhai-1.ai.studio
-## Try the three outcomes
+Ask questions in your own words and receive explanations adapted to your doubts. Continue the conversation, ask follow-up questions, and explore concepts at your own pace.
 
-Open Lectures and choose Class 12 Physics, Ray Optics. Then use "I have a doubt" at these points:
+### 📚 Learning Beyond Lectures
 
-1. At 01:15 or 02:00, ask why `(n2 - n1)` appears in the single spherical surface formula. You get a full answer using only what has been taught so far.
-2. At 02:00, ask for the Lens Maker's formula. The teacher derives it at 04:45, so you get a hint and that timestamp. "Show me anyway" reveals it.
-3. At 02:00, ask how a compound microscope gives angular magnification. The lecture does not cover it, so you get an answer tagged as an extra concept.
+PadhAI brings multiple study tools together:
 
-## API
+- **Ask:** An interactive AI tutor for dynamic doubt solving.
+- **Lectures:** Learn through lecture content and timestamp-aware explanations.
+- **Notes:** Organize and understand your study material.
+- **Practice:** Generate tests and evaluate written answers.
+- **Flashcards:** Revise concepts using spaced repetition.
+- **Planner:** Organize your learning journey.
 
-All routes except health and the lecture list need a bearer token from login.
+---
 
-| Route | Purpose |
-|---|---|
-| `GET /api/health` | Server status and AI mode |
-| `POST /api/auth/register`, `POST /api/auth/login` | Create an account, sign in |
-| `GET /api/auth/me`, `POST /api/auth/onboarding` | Current user, save onboarding choices |
-| `GET /api/notes`, `GET /api/notes/:id`, `DELETE /api/notes/:id` | List, read, delete notes |
-| `POST /api/notes/upload-text`, `GET /api/notes/search` | Add a note, search notes |
-| `POST /api/doubts/ask`, `GET /api/doubts/history` | Ask from your notes, past doubts |
-| `GET /api/lectures`, `GET /api/lectures/:id`, `POST /api/lectures/add` | Lectures and transcripts |
-| `POST /api/lectures/pause-doubt` | The pause-point doubt solver |
-| `POST /api/practice/generate`, `POST /api/practice/evaluate`, `GET /api/practice/stats` | Tests, scoring, weak topics |
-| `GET /api/flashcards`, `POST /api/flashcards/create`, `POST /api/flashcards/review` | Flashcards and reviews |
-| `GET /api/planner/engagement` | Streaks and engagement |
+## 🛠️ Tech Stack
 
-## Project layout
+### Frontend
 
-```
-server.ts          API, seed data, AI gateway; serves Vite in dev and dist in production
-src/
-  components/      views, landing page, lecture player, notes, practice, flashcards, auth
-  context/         login state and low-bandwidth mode
-  i18n/            English and Hindi text
-  services/        one fetch helper per feature (api.ts attaches the login token)
-  types/
-public/            icons and PWA manifest
-```
+- **React 19** – Component-based user interface.
+- **TypeScript** – Type-safe application development.
+- **Vite** – Fast development server and build tooling.
+- **Tailwind CSS 4** – Utility-first styling.
+- **Motion** – UI animations and interactive transitions.
+- **Lucide React** – Icons.
+- **vite-plugin-pwa** – Progressive Web App support.
 
-## What's next
+### Backend
 
-- A real database instead of in-memory storage
-- Real PDF and handwritten-note text extraction
-- Lectures from video files or YouTube, with transcripts
-- Tamil, Bengali, Marathi and more
-- Teacher, parent and planner screens driven by real data
-- Tighter sign-up rules, and tests for the pause-point logic
+- **Node.js** – Server-side JavaScript runtime.
+- **Express.js** – Backend API and application server.
+- **tsx** – TypeScript execution for the server.
 
+### AI Integration
 
+- **Google Gemini 2.5 Flash** – AI-powered doubt solving and learning assistance.
+- **Google GenAI SDK (`@google/genai`)** – Integration with Gemini.
+- **Embedding-based semantic search** – Finding relevant content from notes and lecture transcripts.
 
-- NSS 80th Round, Comprehensive Modular Survey: Education (MoSPI, 2025)
-- Bastani et al., "Generative AI without guardrails can harm learning", PNAS, 2025
+### Authentication & Security
+
+- **Node.js Crypto** – Password hashing using PBKDF2-SHA256 and JWT signing using HS256.
+- **Bearer Token Authentication** – Securing protected API routes.
+- **dotenv** – Environment variable management.
+
+### Content Rendering
+
+- **React Markdown** – Rendering AI-generated Markdown responses.
+- **KaTeX** – Mathematical equation rendering.
+- **Remark Math & Rehype KaTeX** – Mathematical notation support.
+- **Highlight.js** – Code syntax highlighting.
+
+### Development Tools
+
+- **Git & GitHub** – Version control and collaboration.
+- **VS Code** – Development environment.
+- **npm** – Package management.
