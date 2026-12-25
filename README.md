@@ -10,6 +10,8 @@ From interactive doubt solving to personalized practice, notes, and flashcards, 
 
 **Your Learning. Your Pace. Your Way.**
 
+https://padhai-1.ai.studio
+
 ---
 
 ## 🎯 Why We Built It
