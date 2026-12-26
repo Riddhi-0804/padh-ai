@@ -19,10 +19,12 @@ import {
   getLectureChat,
   createLectureDraft,
   updateLectureFileAndQueue,
+  markLectureFailed,
   renameLectureForUser,
   saveLectureProgress,
   deleteLectureForUser,
   serializeLecture,
+  getPublicMediaCapabilities,
   triggerLectureProcessing,
   answerLectureDoubt,
 } from './server/lecturesPipeline.ts';
@@ -1079,6 +1081,7 @@ async function createApp() {
 
   // Health
   app.get('/api/health', (_req, res) => {
+    const mediaCaps = getPublicMediaCapabilities();
     res.json({
       status: 'ok',
       service: 'PadhAI Backend',
@@ -1088,6 +1091,10 @@ async function createApp() {
         mock_mode: IS_MOCK_AI,
         provider: IS_MOCK_AI ? 'mock' : 'gemini-2.5-flash',
         active_step: 'step_4_understand_first',
+      },
+      media_tools: {
+        ffprobe: mediaCaps.ffprobe,
+        ffmpeg: mediaCaps.ffmpeg,
       },
       database: 'in_memory_active',
     });
@@ -1492,6 +1499,10 @@ async function createApp() {
     res.json({ videos, lectures: personalLectures });
   });
 
+  app.get('/api/lectures/capabilities', (_req, res) => {
+    res.json(getPublicMediaCapabilities());
+  });
+
   app.get('/api/lectures/personal', requireAuth, (req: AuthenticatedRequest, res) => {
     const lectures = listUserLectures(req.user!.sub).map((l) => serializeLecture(l, JWT_SECRET));
     res.json({ lectures });
@@ -1521,6 +1532,19 @@ async function createApp() {
     const lecture = getLectureForUser(lectureId, req.user!.sub);
     if (!lecture) {
       res.status(404).json({ detail: 'Lecture not found.' });
+      return;
+    }
+
+    const mediaCaps = getPublicMediaCapabilities();
+    if (!mediaCaps.ready) {
+      const safeMessage =
+        mediaCaps.message ||
+        'Video analysis is temporarily unavailable because required media tools (FFprobe/FFmpeg) are not available on the server.';
+      markLectureFailed(lecture.id, 'Media tools unavailable', safeMessage);
+      res.status(503).json({
+        detail: safeMessage,
+        lecture: serializeLecture(lecture, JWT_SECRET),
+      });
       return;
     }
 
@@ -1733,6 +1757,18 @@ async function createApp() {
     }
     if (!lecture.stored_filename) {
       res.status(400).json({ detail: 'No uploaded video file is attached to this lecture.' });
+      return;
+    }
+    const mediaCaps = getPublicMediaCapabilities();
+    if (!mediaCaps.ready) {
+      const safeMessage =
+        mediaCaps.message ||
+        'Video analysis is temporarily unavailable because required media tools (FFprobe/FFmpeg) are not available on the server.';
+      markLectureFailed(lecture.id, 'Media tools unavailable', safeMessage);
+      res.status(503).json({
+        detail: safeMessage,
+        lecture: serializeLecture(lecture, JWT_SECRET),
+      });
       return;
     }
     triggerLectureProcessing(lecture.id);

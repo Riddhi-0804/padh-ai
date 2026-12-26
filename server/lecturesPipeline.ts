@@ -6,6 +6,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
+import ffprobeStatic from 'ffprobe-static';
+import ffmpegStatic from 'ffmpeg-static';
 
 const execFileAsync = promisify(execFile);
 
@@ -126,10 +128,283 @@ let store: LecturesStore = {
 // ---------------------------------------------------------------------------
 // Filesystem & Persistence Helpers
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Cross-Platform FFprobe / FFmpeg Binary Resolution & Availability Checks
+// ---------------------------------------------------------------------------
+export type MediaBinaryName = 'ffprobe' | 'ffmpeg';
+export type MediaBinarySource = 'env' | 'system-path' | 'common-dir' | 'bundled-static';
+
+interface ResolvedMediaBinary {
+  path: string;
+  source: MediaBinarySource;
+  envOverride: string;
+  pathEnv: string;
+}
+
+export interface MediaToolsAvailability {
+  ffprobe: { available: boolean; source: MediaBinarySource | 'missing' };
+  ffmpeg: { available: boolean; source: MediaBinarySource | 'missing' };
+  ready: boolean;
+  message: string | null;
+}
+
+export interface PublicMediaCapabilities {
+  ffprobe: boolean;
+  ffmpeg: boolean;
+  ready: boolean;
+  message: string | null;
+}
+
+class MediaToolError extends Error {
+  code: 'MEDIA_TOOL_MISSING' | 'MEDIA_TOOL_EXEC_FAILED';
+  tool: MediaBinaryName;
+
+  constructor(tool: MediaBinaryName, code: 'MEDIA_TOOL_MISSING' | 'MEDIA_TOOL_EXEC_FAILED', message: string) {
+    super(message);
+    this.name = 'MediaToolError';
+    this.tool = tool;
+    this.code = code;
+  }
+}
+
+const resolvedBinaryCache: Partial<Record<MediaBinaryName, ResolvedMediaBinary | null>> = {};
+const warnedInvalidEnvPaths = new Set<string>();
+
+function getEnvOverrideKey(name: MediaBinaryName): 'FFPROBE_PATH' | 'FFMPEG_PATH' {
+  return name === 'ffprobe' ? 'FFPROBE_PATH' : 'FFMPEG_PATH';
+}
+
+function getExecutableFilename(name: MediaBinaryName): string {
+  return process.platform === 'win32' ? `${name}.exe` : name;
+}
+
+function isExecutableFile(candidatePath: string | null | undefined, attemptChmod: boolean = false): boolean {
+  if (!candidatePath || typeof candidatePath !== 'string') return false;
+  const trimmed = candidatePath.trim();
+  if (!trimmed) return false;
+  try {
+    const stat = fs.statSync(trimmed);
+    if (!stat.isFile()) return false;
+    if (process.platform === 'win32') return true;
+    try {
+      fs.accessSync(trimmed, fs.constants.X_OK);
+      return true;
+    } catch {
+      if (attemptChmod) {
+        try {
+          fs.chmodSync(trimmed, 0o755);
+          fs.accessSync(trimmed, fs.constants.X_OK);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    }
+  } catch {
+    return false;
+  }
+}
+
+function findOnSystemPath(name: MediaBinaryName, pathEnv: string): string | null {
+  if (!pathEnv) return null;
+  const exeName = getExecutableFilename(name);
+  const dirs = pathEnv.split(path.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    const candidate = path.join(dir, exeName);
+    if (isExecutableFile(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function findInCommonDirs(name: MediaBinaryName): string | null {
+  if (process.platform === 'win32') return null;
+  const exeName = getExecutableFilename(name);
+  const commonDirs = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin'];
+  for (const dir of commonDirs) {
+    const candidate = path.join(dir, exeName);
+    if (isExecutableFile(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function getBundledBinaryPath(name: MediaBinaryName): string | null {
+  try {
+    if (name === 'ffprobe') {
+      const mod = ffprobeStatic as unknown as { path?: string; default?: { path?: string } };
+      const candidate = mod?.path || mod?.default?.path || null;
+      return typeof candidate === 'string' && candidate ? candidate : null;
+    }
+    const mod = ffmpegStatic as unknown as string | null | { default?: string | null };
+    const candidate = typeof mod === 'string' ? mod : mod?.default || null;
+    return typeof candidate === 'string' && candidate ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveMediaBinary(
+  name: MediaBinaryName,
+  options?: { forceRefresh?: boolean }
+): ResolvedMediaBinary | null {
+  const envKey = getEnvOverrideKey(name);
+  const envOverride = String(process.env[envKey] || '').trim();
+  const pathEnv = String(process.env.PATH || '');
+
+  const cached = resolvedBinaryCache[name];
+  if (
+    !options?.forceRefresh &&
+    cached &&
+    cached.envOverride === envOverride &&
+    cached.pathEnv === pathEnv &&
+    isExecutableFile(cached.path)
+  ) {
+    return cached;
+  }
+
+  let resolved: ResolvedMediaBinary | null = null;
+
+  // 1. Explicit environment override (FFPROBE_PATH / FFMPEG_PATH)
+  if (envOverride) {
+    if (isExecutableFile(envOverride)) {
+      resolved = { path: path.resolve(envOverride), source: 'env', envOverride, pathEnv };
+    } else {
+      const warnToken = `${envKey}:${envOverride}`;
+      if (!warnedInvalidEnvPaths.has(warnToken)) {
+        warnedInvalidEnvPaths.add(warnToken);
+        console.warn(`[LecturesPipeline] ${envKey} is set but not an executable file; falling back to system/bundled lookup.`);
+      }
+    }
+  }
+
+  // 2. System PATH lookup (no shell execution)
+  if (!resolved) {
+    const onPath = findOnSystemPath(name, pathEnv);
+    if (onPath) {
+      resolved = { path: onPath, source: 'system-path', envOverride, pathEnv };
+    }
+  }
+
+  // 3. Common POSIX install directories (checked for existence only, never assumed)
+  if (!resolved) {
+    const common = findInCommonDirs(name);
+    if (common) {
+      resolved = { path: common, source: 'common-dir', envOverride, pathEnv };
+    }
+  }
+
+  // 4. Bundled static binary from ffprobe-static / ffmpeg-static inside node_modules
+  if (!resolved) {
+    const bundled = getBundledBinaryPath(name);
+    if (bundled && isExecutableFile(bundled, true)) {
+      resolved = { path: bundled, source: 'bundled-static', envOverride, pathEnv };
+    }
+  }
+
+  resolvedBinaryCache[name] = resolved;
+  return resolved;
+}
+
+function buildMissingToolsMessage(hasFfprobe: boolean, hasFfmpeg: boolean): string | null {
+  if (hasFfprobe && hasFfmpeg) return null;
+  if (!hasFfprobe && !hasFfmpeg) {
+    return 'Video analysis is temporarily unavailable because required media tools (FFprobe and FFmpeg) are not available on the server. Please install FFmpeg/FFprobe or contact the administrator.';
+  }
+  if (!hasFfprobe) {
+    return 'Video analysis is temporarily unavailable because FFprobe is not available on the server. Please install FFmpeg/FFprobe or contact the administrator.';
+  }
+  return 'Video analysis is temporarily unavailable because FFmpeg is not available on the server. Please install FFmpeg/FFprobe or contact the administrator.';
+}
+
+export function checkMediaToolsAvailability(options?: { forceRefresh?: boolean }): MediaToolsAvailability {
+  const probe = resolveMediaBinary('ffprobe', options);
+  const ffmpeg = resolveMediaBinary('ffmpeg', options);
+  const hasFfprobe = Boolean(probe);
+  const hasFfmpeg = Boolean(ffmpeg);
+  return {
+    ffprobe: { available: hasFfprobe, source: probe?.source || 'missing' },
+    ffmpeg: { available: hasFfmpeg, source: ffmpeg?.source || 'missing' },
+    ready: hasFfprobe && hasFfmpeg,
+    message: buildMissingToolsMessage(hasFfprobe, hasFfmpeg),
+  };
+}
+
+export function getPublicMediaCapabilities(): PublicMediaCapabilities {
+  const status = checkMediaToolsAvailability();
+  return {
+    ffprobe: status.ffprobe.available,
+    ffmpeg: status.ffmpeg.available,
+    ready: status.ready,
+    message: status.message,
+  };
+}
+
+async function execMediaBinary(
+  name: MediaBinaryName,
+  args: string[],
+  options: { timeout: number }
+): Promise<{ stdout: string; stderr: string }> {
+  const firstResolved = resolveMediaBinary(name);
+  if (!firstResolved) {
+    console.error(`[LecturesPipeline] Required media executable "${name}" could not be located.`);
+    throw new MediaToolError(
+      name,
+      'MEDIA_TOOL_MISSING',
+      buildMissingToolsMessage(name !== 'ffprobe', name !== 'ffmpeg') ||
+        'Required video processing tools are not available on the server.'
+    );
+  }
+
+  try {
+    const res = await execFileAsync(firstResolved.path, args, {
+      timeout: options.timeout,
+      maxBuffer: 10 * 1024 * 1024,
+    });
+    return { stdout: String(res.stdout ?? ''), stderr: String(res.stderr ?? '') };
+  } catch (err) {
+    const nodeErr = err as NodeJS.ErrnoException;
+    // If cached binary disappeared between resolution and execution, re-resolve once.
+    if (nodeErr?.code === 'ENOENT') {
+      resolvedBinaryCache[name] = null;
+      const retryResolved = resolveMediaBinary(name, { forceRefresh: true });
+      if (retryResolved && retryResolved.path !== firstResolved.path) {
+        const retryRes = await execFileAsync(retryResolved.path, args, {
+          timeout: options.timeout,
+          maxBuffer: 10 * 1024 * 1024,
+        });
+        return { stdout: String(retryRes.stdout ?? ''), stderr: String(retryRes.stderr ?? '') };
+      }
+      console.error(`[LecturesPipeline] spawn ${name} ENOENT (resolved source: ${firstResolved.source})`);
+      throw new MediaToolError(
+        name,
+        'MEDIA_TOOL_MISSING',
+        buildMissingToolsMessage(name !== 'ffprobe', name !== 'ffmpeg') ||
+          'Required video processing tools are not available on the server.'
+      );
+    }
+    throw err;
+  }
+}
+
 export function initLecturesStorage(): void {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
   fs.mkdirSync(TEMP_DIR, { recursive: true });
   fs.mkdirSync(DATA_DIR, { recursive: true });
+
+  const mediaStatus = checkMediaToolsAvailability({ forceRefresh: true });
+  if (mediaStatus.ready) {
+    console.log(
+      `[LecturesPipeline] Media tools ready (ffprobe: ${mediaStatus.ffprobe.source}, ffmpeg: ${mediaStatus.ffmpeg.source})`
+    );
+  } else {
+    console.warn(
+      `[LecturesPipeline] Media tools unavailable (ffprobe: ${mediaStatus.ffprobe.source}, ffmpeg: ${mediaStatus.ffmpeg.source}). Install FFmpeg/FFprobe or set FFPROBE_PATH/FFMPEG_PATH to enable lecture video analysis.`
+    );
+  }
 
   if (fs.existsSync(STORE_FILE)) {
     try {
@@ -361,6 +636,21 @@ export function updateLectureFileAndQueue(params: {
   return lec;
 }
 
+export function markLectureFailed(
+  lectureId: string,
+  stage: string,
+  errorMessage: string
+): UploadedLectureRecord | null {
+  const lec = store.lectures.find((l) => l.id === lectureId);
+  if (!lec) return null;
+  lec.status = 'failed';
+  lec.processing_stage = stage;
+  lec.processing_error = errorMessage;
+  lec.updated_at = new Date().toISOString();
+  saveStore();
+  return lec;
+}
+
 export function renameLectureForUser(
   lectureId: string,
   userId: string,
@@ -487,17 +777,45 @@ function parseExplicitTimestamp(question: string): number | null {
 }
 
 function sanitizeErrorMessage(err: unknown): string {
-  const msg = err instanceof Error ? err.message : String(err || 'Unknown error');
-  if (/API[_\s-]?KEY|PERMISSION_DENIED|UNAUTHENTICATED|401|403/i.test(msg)) {
+  if (err instanceof MediaToolError) {
+    return err.message;
+  }
+  const nodeErr = err as NodeJS.ErrnoException & { stderr?: string };
+  const rawMsg = err instanceof Error ? err.message : String(err || 'Unknown error');
+  const stderr = typeof nodeErr?.stderr === 'string' ? nodeErr.stderr : '';
+  const combined = `${rawMsg}\n${stderr}`;
+
+  if (nodeErr?.code === 'ENOENT' || /spawn\s+(?:ffprobe|ffmpeg|.*(?:ffprobe|ffmpeg))\s+ENOENT/i.test(combined)) {
+    return 'Video analysis is temporarily unavailable because required media tools (FFprobe/FFmpeg) are not available on the server.';
+  }
+  if (nodeErr?.code === 'EACCES' && /ffprobe|ffmpeg/i.test(combined)) {
+    return 'Video analysis failed because the server media processing tool does not have execute permission.';
+  }
+  if (/API[_\s-]?KEY|PERMISSION_DENIED|UNAUTHENTICATED|401|403/i.test(combined)) {
     return 'AI service authentication failed. Please verify the server GEMINI_API_KEY configuration and retry.';
   }
-  if (/429|RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg)) {
+  if (/429|RESOURCE_EXHAUSTED|quota|rate limit/i.test(combined)) {
     return 'AI service rate limit reached. Please wait a moment and click Retry Analysis.';
   }
-  if (/Invalid data found|moov atom not found|could not find codec/i.test(msg)) {
+  if (
+    /Invalid data found|moov atom not found|could not find codec|Error opening input|Invalid argument|End of file|Unsupported data|does not contain a valid video track|Could not determine the duration/i.test(
+      combined
+    )
+  ) {
+    if (/does not contain a valid video track/i.test(rawMsg)) {
+      return 'The uploaded file does not contain a valid video track.';
+    }
+    if (/Could not determine the duration/i.test(rawMsg)) {
+      return 'Could not determine the duration of the uploaded video.';
+    }
     return 'The uploaded file appears corrupted or is not a readable video file.';
   }
-  return msg.slice(0, 220);
+  if (/Command failed:/i.test(rawMsg) || /ffprobe|ffmpeg/i.test(rawMsg)) {
+    return 'Video processing failed while inspecting or extracting media from the uploaded file. Please try re-uploading a standard MP4, WebM, or MOV video.';
+  }
+  // Defense-in-depth: strip any accidental absolute filesystem paths before returning
+  const scrubbed = rawMsg.replace(/(?:\/[\w.-]+){2,}/g, '[path]').replace(/[A-Za-z]:\\(?:[\w.-]+\\)+[\w.-]*/g, '[path]');
+  return scrubbed.slice(0, 220);
 }
 
 function extractJsonObject<T>(rawText: string | undefined): T | null {
@@ -534,8 +852,8 @@ interface FFProbeOutput {
   streams?: FFProbeStream[];
 }
 
-async function probeVideo(videoPath: string): Promise<{ durationSeconds: number; hasAudio: boolean }> {
-  const { stdout } = await execFileAsync('ffprobe', [
+export async function probeVideo(videoPath: string): Promise<{ durationSeconds: number; hasAudio: boolean }> {
+  const { stdout } = await execMediaBinary('ffprobe', [
     '-v', 'error',
     '-print_format', 'json',
     '-show_format',
@@ -543,7 +861,12 @@ async function probeVideo(videoPath: string): Promise<{ durationSeconds: number;
     videoPath,
   ], { timeout: 30_000 });
 
-  const info = JSON.parse(stdout) as FFProbeOutput;
+  let info: FFProbeOutput;
+  try {
+    info = JSON.parse(stdout) as FFProbeOutput;
+  } catch {
+    throw new Error('The uploaded file appears corrupted or is not a readable video file.');
+  }
   const streams = Array.isArray(info.streams) ? info.streams : [];
   const videoStream = streams.find((s) => s.codec_type === 'video');
   if (!videoStream) {
@@ -560,7 +883,7 @@ async function probeVideo(videoPath: string): Promise<{ durationSeconds: number;
 async function extractThumbnail(videoPath: string, thumbPath: string, durationSeconds: number): Promise<boolean> {
   const seekAt = Math.min(Math.max(0.5, durationSeconds * 0.12), Math.max(0, durationSeconds - 0.5));
   try {
-    await execFileAsync('ffmpeg', [
+    await execMediaBinary('ffmpeg', [
       '-y',
       '-ss', String(seekAt.toFixed(2)),
       '-i', videoPath,
@@ -570,14 +893,16 @@ async function extractThumbnail(videoPath: string, thumbPath: string, durationSe
       thumbPath,
     ], { timeout: 30_000 });
     return fs.existsSync(thumbPath) && fs.statSync(thumbPath).size > 0;
-  } catch {
+  } catch (err) {
+    if (err instanceof MediaToolError) throw err;
+    console.warn('[LecturesPipeline] Thumbnail extraction failed:', err instanceof Error ? err.message : String(err));
     return false;
   }
 }
 
 async function extractAudioChunks(videoPath: string, workDir: string): Promise<string[]> {
   const pattern = path.join(workDir, 'audio_%03d.mp3');
-  await execFileAsync('ffmpeg', [
+  await execMediaBinary('ffmpeg', [
     '-y',
     '-i', videoPath,
     '-vn',
@@ -613,7 +938,7 @@ async function extractSparseKeyframes(
     );
     const framePath = path.join(workDir, `frame_${String(i).padStart(2, '0')}.jpg`);
     try {
-      await execFileAsync('ffmpeg', [
+      await execMediaBinary('ffmpeg', [
         '-y',
         '-ss', String(ts.toFixed(2)),
         '-i', videoPath,
@@ -625,7 +950,8 @@ async function extractSparseKeyframes(
       if (fs.existsSync(framePath) && fs.statSync(framePath).size > 0) {
         frames.push({ path: framePath, timestampSeconds: Math.round(ts) });
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof MediaToolError) throw err;
       // skip unreadable frame
     }
   }
@@ -960,6 +1286,16 @@ async function processLectureAsync(lectureId: string): Promise<void> {
     lec.processing_error = null;
     lec.updated_at = new Date().toISOString();
     saveStore();
+
+    // 0. Re-verify media tool availability before running pipeline
+    const mediaStatus = checkMediaToolsAvailability();
+    if (!mediaStatus.ready) {
+      throw new MediaToolError(
+        mediaStatus.ffprobe.available ? 'ffmpeg' : 'ffprobe',
+        'MEDIA_TOOL_MISSING',
+        mediaStatus.message || 'Video analysis is temporarily unavailable because required media tools are missing.'
+      );
+    }
 
     // 1. Validate container, duration, and audio track
     const { durationSeconds, hasAudio } = await probeVideo(videoPath);
